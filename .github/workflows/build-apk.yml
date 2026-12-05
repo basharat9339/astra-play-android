@@ -1,0 +1,58 @@
+name: Build Astra Play APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the files
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Bundle the video engines (hls.js, mpegts.js)
+        run: |
+          mkdir -p app/src/main/assets/web/vendor
+          curl -fsSL https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js -o app/src/main/assets/web/vendor/hls.min.js
+          curl -fsSL https://cdn.jsdelivr.net/npm/mpegts.js@1.7.3/dist/mpegts.js -o app/src/main/assets/web/vendor/mpegts.js
+
+      - name: Build the APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Name the APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/Astra-Play-1.0.8.apk"
+
+      - name: Keep a copy
+        uses: actions/upload-artifact@v4
+        with:
+          name: Astra-Play-APK
+          path: dist/*.apk
+
+      - name: Publish under Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-build-${{ github.run_number }}
+          name: Astra Play for Android (build ${{ github.run_number }})
+          make_latest: true
+          files: dist/*.apk
+          body: |
+            Astra-Play-1.0.8.apk: install on Android phones, tablets, Android TV boxes and Fire TV.
+            Developed by Basharat Ahmad Hassan.
