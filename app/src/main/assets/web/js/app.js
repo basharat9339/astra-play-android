@@ -28,6 +28,35 @@ const S = {
 
 const player = new AstraPlayer();
 const IS_TV = document.documentElement.classList.contains('tv');
+/** Android app with the built-in native video engine (ExoPlayer): all playback goes there. */
+const NATIVE = !!(window.AstraNative && typeof window.AstraNative.nativePlay === 'function');
+let nativeCb = null;
+let nativeAt = 0;
+function nativePlay(payload, onDone) {
+  if (nativeCb && Date.now() - nativeAt < 2500) return true; // a player is already opening (double tap)
+  nativeAt = Date.now();
+  nativeCb = onDone || null;
+  const full = Object.assign({
+    ua: (S.profile && S.profile.ua) || Settings.get('userAgent') || '',
+    aspect: Settings.get('aspect') || 'contain',
+    audioLang: Settings.get('audioLang') || '',
+    subLang: Settings.get('subLang') || '',
+    liveBuffer: AstraPlayer.liveBuffer().delay,
+    engine: Settings.get('movieEngine') || 'vlc'
+  }, payload);
+  try { window.AstraNative.nativePlay(JSON.stringify(full)); return true; } catch (e) { nativeCb = null; console.error(e); return false; }
+}
+window.astraNativeDone = (json) => {
+  const cb = nativeCb;
+  nativeCb = null;
+  let r = null;
+  try { r = typeof json === 'string' ? JSON.parse(json) : json; } catch { /* ignore */ }
+  if (!r) return;
+  if (r.audioLang) Settings.set('audioLang', r.audioLang);
+  if ('subLang' in r) Settings.set('subLang', r.subLang || '');
+  try { if (cb) cb(r); } catch (e) { console.error(e); }
+  if (S.view === 'home') refreshContinueRow();
+};
 
 /* ======================================================================
    Boot
@@ -59,6 +88,7 @@ async function boot() {
   const profiles = await Bridge.profilesLoad();
   const last = LS.get('astra:lastProfile', null);
   const auto = Settings.get('autoLogin') && profiles.find((p) => p.id === last);
+  if (auto && await fastLogin(auto)) return;
   if (auto) {
     setSplash('Signing in to ' + auto.name + '…', 0.08);
     const ok = await login(auto, { remember: true, fromSplash: true });
@@ -301,6 +331,7 @@ async function login(profile, { remember, fromSplash } = {}) {
   S.epgCache.clear();
   S.adultUnlocked = false;
   Store.init(profile.id);
+  LS.set('astra:user:' + profile.id, { user: S.user, server: S.serverInfo, ts: Date.now() });
 
   if (remember) {
     const list = (await Bridge.profilesLoad()).filter((p) => p.id !== profile.id);
@@ -312,6 +343,54 @@ async function login(profile, { remember, fromSplash } = {}) {
   const need = await initLibrary();
   enterShell();
   if (need.length) loadLibraryInBackground(need, false);
+  return true;
+}
+
+/**
+ * Instant start: open straight away with the saved library and account details,
+ * then check the account in the background. Falls back to a normal sign-in if nothing is saved.
+ */
+async function fastLogin(profile) {
+  const cu = LS.get('astra:user:' + profile.id, null);
+  if (!cu || !cu.user) return false;
+  S.profile = profile;
+  S.api = new Xtream({ server: profile.server, username: profile.username, password: profile.password, ua: profile.ua || '' });
+  S.user = cu.user;
+  S.serverInfo = cu.server || {};
+  S.built = {};
+  S.heroItems = [];
+  S.infoCache.clear();
+  S.epgCache.clear();
+  S.adultUnlocked = false;
+  Store.init(profile.id);
+  await Bridge.setUserAgent(profile.ua || Settings.get('userAgent') || '');
+  const need = await initLibrary();
+  if (KIND_ORDER.every((k) => S.load[k] !== 'ready')) return false; // nothing saved yet: do a normal sign-in
+  const gen = S.gen;
+  enterShell();
+  connect(profile, () => {}).then(async (res) => {
+    if (S.gen !== gen || S.profile !== profile) return;
+    const ui = res.data.user_info;
+    if (ui.status && !/^active$/i.test(ui.status)) { await showLogin(`Your subscription status is "${ui.status}". Contact your provider.`); return; }
+    const changed = res.server !== profile.server || (res.ua || '') !== (profile.ua || '');
+    profile.server = res.server;
+    if (res.ua) profile.ua = res.ua; else delete profile.ua;
+    if (changed) {
+      await Bridge.setUserAgent(profile.ua || Settings.get('userAgent') || '');
+      const list = (await Bridge.profilesLoad()).filter((p) => p.id !== profile.id);
+      list.unshift(profile);
+      await Bridge.profilesSave(list.slice(0, 12));
+    }
+    S.api = res.api;
+    S.user = ui;
+    S.serverInfo = res.data.server_info || {};
+    LS.set('astra:user:' + profile.id, { user: S.user, server: S.serverInfo, ts: Date.now() });
+    if (need.length) loadLibraryInBackground(need, false);
+  }).catch(async (e) => {
+    if (S.gen !== gen || S.profile !== profile) return;
+    if (/Wrong username/.test(e.message)) { await showLogin(e.message); return; }
+    toast('Could not reach your server right now. Showing your saved library.', 'error');
+  });
   return true;
 }
 
@@ -568,7 +647,7 @@ function bindShell() {
     }
     if (S.view === 'live' && !IS_TV && !e.target.matches('input, textarea, select') && $('#modal').classList.contains('hidden')) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); stepLive(e.key === 'ArrowDown' ? 1 : -1); }
-      else if (e.key === 'Enter' && S.liveCurrent) { e.preventDefault(); player.openFull(); }
+      else if (e.key === 'Enter' && S.liveCurrent) { e.preventDefault(); if (NATIVE) nativeLive(S.liveCurrent, S.liveList); else player.openFull(); }
     }
   });
 
@@ -588,7 +667,7 @@ function go(view, force) {
   const alwaysRebuild = { mylist: 1, settings: 1 };
   if (builders[view] && (force || !S.built[view] || alwaysRebuild[view])) { builders[view](); S.built[view] = true; }
   if (view === 'home') refreshContinueRow();
-  if (view === 'live' && S.liveCurrent && player.mode === 'hidden') previewChannel(S.liveCurrent);
+  if (view === 'live' && S.liveCurrent && player.mode === 'hidden') { if (NATIVE) { highlightLive(S.liveCurrent.id); renderLiveInfo(S.liveCurrent); } else previewChannel(S.liveCurrent); }
 }
 
 function toggleProfileMenu() {
@@ -1131,6 +1210,16 @@ function playMovie(item, { info, resume = true } = {}) {
   const start = resume && Settings.get('resume') && pr && pr.dur && pr.pos / pr.dur < 0.95 ? Math.max(0, pr.pos - 3) : 0;
   const run = (inf) => {
     const ext = (inf && inf.ext) || item.ext;
+    if (NATIVE) {
+      nativePlay({
+        mode: 'vod',
+        index: 0,
+        items: [{ title: item.name, subtitle: [item.year, inf && inf.genre && inf.genre.split(/[,/]/)[0]].filter(Boolean).join(' · '), urls: [S.api.vodUrl(item.id, ext)], key: key, start: Math.round(start * 1000) }]
+      }, (r) => {
+        if (r.dur > 0) Store.setProgress(key, { pos: r.ended ? r.dur / 1000 : r.pos / 1000, dur: r.dur / 1000, kind: 'vod', id: item.id, title: item.name, poster: item.icon, backdrop: inf && inf.backdrop });
+      });
+      return;
+    }
     player.openFull();
     player.load({
       sources: vodSources(S.api.vodUrl(item.id, ext)),
@@ -1155,6 +1244,26 @@ function playEpisode(series, info, idx, { resume = true } = {}) {
   const pr = Store.getProgress(key);
   const start = resume && Settings.get('resume') && pr && pr.dur && pr.pos / pr.dur < 0.95 ? Math.max(0, pr.pos - 3) : 0;
   const next = info.flat[idx + 1];
+  if (NATIVE) {
+    const eps = info.flat.slice(idx, idx + 60);
+    const save = (e, pos, dur) => Store.setProgress('ep:' + e.id, {
+      pos, dur, kind: 'episode', seriesId: series.id, epId: e.id, season: e.season, episode: e.num,
+      title: series.name, epTitle: e.title, poster: e.image || series.icon, backdrop: info.backdrop
+    });
+    nativePlay({
+      mode: 'series',
+      index: 0,
+      items: eps.map((e, i) => ({
+        title: series.name, subtitle: `S${e.season}:E${e.num} · ${e.title}`,
+        urls: [S.api.episodeUrl(e.id, e.ext)], key: 'ep:' + e.id, start: i === 0 ? Math.round(start * 1000) : 0
+      }))
+    }, (r) => {
+      (r.finished || []).forEach((f) => { const e = eps[f.i]; if (e && f.dur > 0) save(e, f.dur / 1000, f.dur / 1000); });
+      const e = eps[r.index];
+      if (e && r.dur > 0) save(e, r.ended ? r.dur / 1000 : r.pos / 1000, r.dur / 1000);
+    });
+    return;
+  }
   player.openFull();
   player.load({
     sources: vodSources(S.api.episodeUrl(ep.id, ep.ext)),
@@ -1200,7 +1309,8 @@ function liveSources(id) {
   const pref = Settings.get('liveFormat');
   const tsOk = window.mpegts && mpegts.isSupported();
   // Android: HLS first (small pieces with retries cope better with mobile/VPN connections)
-  let order = pref === 'm3u8' ? ['m3u8', 'ts'] : pref === 'ts' ? ['ts', 'm3u8'] : (tsOk && !Bridge.android ? ['ts', 'm3u8'] : ['m3u8', 'ts']);
+  // Android native player: TS first (starts instantly on Xtream servers, HLS can take seconds to be prepared)
+  let order = pref === 'm3u8' ? ['m3u8', 'ts'] : pref === 'ts' ? ['ts', 'm3u8'] : (NATIVE || (tsOk && !Bridge.android) ? ['ts', 'm3u8'] : ['m3u8', 'ts']);
   if (allowed.length) {
     const f = order.filter((x) => allowed.includes(x));
     if (f.length) order = f.concat(order.filter((x) => !f.includes(x)));
@@ -1209,7 +1319,31 @@ function liveSources(id) {
 }
 
 /** Starts a channel in the player wherever it currently is (inline or full). */
+function nativeLive(item, list) {
+  list = (list && list.length) ? list : [item];
+  let at = Math.max(0, list.findIndex((c) => c.id === item.id));
+  const from = Math.max(0, at - 300);
+  const chans = list.slice(from, from + 600);
+  at -= from;
+  const catName = (c) => { const k = S.live && S.live.catMap.get(c.cat); return k ? k.name : ''; };
+  Store.pushRecentLive(item.id);
+  S.liveCurrent = item;
+  nativePlay({
+    mode: 'live',
+    index: at,
+    items: chans.map((c) => ({ title: c.name, subtitle: catName(c), urls: liveSources(c.id), key: 'live:' + c.id, num: c.num || 0 }))
+  }, (r) => {
+    const ch = chans[r.index];
+    if (!ch) return;
+    S.liveCurrent = ch;
+    Store.pushRecentLive(ch.id);
+    if (S.view === 'live' && S.built.live) { highlightLive(ch.id); renderLiveInfo(ch); }
+    S.built.home = false;
+  });
+}
+
 function startLive(item, list) {
+  if (NATIVE) { nativeLive(item, list); return; }
   Store.pushRecentLive(item.id);
   S.liveCurrent = item;
   player.load({
@@ -1234,6 +1368,7 @@ function startLive(item, list) {
 }
 
 function playLiveFull(item, list) {
+  if (NATIVE) { nativeLive(item, list); return; }
   player.openFull();
   startLive(item, list);
 }
@@ -1369,11 +1504,11 @@ function liveRow(c, i) {
     }
     previewChannel(c);
   });
-  r.addEventListener('dblclick', (e) => { if (!e.target.closest('.ch-fav')) { previewChannel(c); player.openFull(); } });
+  r.addEventListener('dblclick', (e) => { if (!e.target.closest('.ch-fav')) { previewChannel(c); if (!NATIVE) player.openFull(); } });
   r.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.target !== r) return;
     e.preventDefault();
-    if (IS_TV || (S.liveCurrent && S.liveCurrent.id === c.id)) { previewChannel(c); player.openFull(); } else previewChannel(c);
+    if (IS_TV || (S.liveCurrent && S.liveCurrent.id === c.id)) { previewChannel(c); if (!NATIVE) player.openFull(); } else previewChannel(c);
   });
   return r;
 }
@@ -1401,6 +1536,7 @@ function highlightLive(id, scroll = true) {
 }
 
 function previewChannel(c) {
+  if (NATIVE) { highlightLive(c.id); renderLiveInfo(c); nativeLive(c, S.liveList.length ? S.liveList : [c]); return; }
   if (player.mode !== 'full') player.mount($('#live-player-slot'));
   startLive(c, S.liveList.length ? S.liveList : [c]);
   highlightLive(c.id);
@@ -1412,6 +1548,7 @@ function stepLive(dir) {
   if (!list.length) return;
   let i = S.liveCurrent ? list.findIndex((c) => c.id === S.liveCurrent.id) : -1;
   i = Math.min(list.length - 1, Math.max(0, i + dir));
+  if (NATIVE) { S.liveCurrent = list[i]; highlightLive(list[i].id); renderLiveInfo(list[i]); return; }
   previewChannel(list[i]);
 }
 
@@ -1426,7 +1563,7 @@ async function renderLiveInfo(c) {
       el('div', { class: 'li-text' }, el('h2', { text: c.name }), el('span', { text: (cat ? cat.name : 'Live TV') + (c.num ? ' · Channel ' + c.num : '') })),
       el('div', { class: 'li-actions' },
         el('button', { class: 'btn-circle' + (fav ? ' on' : ''), title: 'Favorite', html: icon(fav ? 'star' : 'starOutline'), onclick: () => { Store.toggleFav('live', c.id); renderLiveInfo(c); drawLiveRowFav(c.id); if (S.drawLiveCats) S.drawLiveCats(); S.built.home = false; } }),
-        el('button', { class: 'btn btn-primary', html: icon('fullscreen') + '<span>Full screen</span>', onclick: () => player.openFull() }))),
+        el('button', { class: 'btn btn-primary', html: NATIVE ? icon('play') + '<span>Watch</span>' : icon('fullscreen') + '<span>Full screen</span>', onclick: () => (NATIVE ? nativeLive(c, S.liveList) : player.openFull()) }))),
     el('div', { class: 'li-epg' }, el('div', { class: 'li-epg-title', text: 'TV Guide' }), el('div', { class: 'li-epg-list' }, el('div', { class: 'skeleton line' }), el('div', { class: 'skeleton line' }))));
   let list = [];
   try { list = await getEpg(c.id, 8); } catch { /* no epg */ }
@@ -1696,6 +1833,7 @@ async function renderSettings() {
   grid.append(card('Playback', 'play',
     rowEl('Live stream format', 'Auto picks the best format. Switch if channels buffer or fail to start.', select('liveFormat', [['auto', 'Auto (recommended)'], ['ts', 'MPEG-TS (.ts)'], ['m3u8', 'HLS (.m3u8)']])),
     rowEl('Live TV buffer', 'Live TV plays a little behind live and downloads ahead, so slow moments are covered (like YouTube). Bigger = smoother on weak connections.', select('liveBuffer', [['xlarge', 'Extra large (about 60 s behind live)'], ['large', 'Large (about 40 s, recommended)'], ['normal', 'Normal (about 25 s)'], ['small', 'Small (about 10 s, fastest start)']])),
+    ...(NATIVE ? [rowEl('Movie & series player', 'VLC handles every file type and jumping anywhere in a movie. Switch only if a movie will not play.', select('movieEngine', [['vlc', 'VLC engine (recommended)'], ['exo', 'Android engine']]))] : []),
     rowEl('Picture size', 'How video fills the screen.', select('aspect', [['contain', 'Fit to screen'], ['cover', 'Zoom / Fill'], ['fill', 'Stretch']])),
     rowEl('Resume where I left off', 'Movies and episodes continue from your last position.', toggle('resume')),
     rowEl('Auto-play next episode', 'Starts the next episode after a 10 second countdown.', toggle('autoNext')),
@@ -1765,5 +1903,6 @@ async function renderSettings() {
       el('div', { class: 'logo-mark mid', html: logoSvg() }),
       el('div', {}, el('h3', { html: 'Astra <span class="grad">Play</span>' }), el('span', { class: 'muted', text: `Version ${info.version}${info.electron ? ' · Electron ' + info.electron : ''}` }),
         el('div', { class: 'dev-credit', html: `${icon('user')}<span>Developer</span><b>Basharat Ahmad Hassan</b>` }),
+        ...(Bridge.android ? [el('p', { class: 'muted', text: 'Video player: ' + (NATIVE ? 'VLC + ExoPlayer (native) ✓' : 'web player (this phone has an incomplete build: reinstall the full package)') })] : []),
         el('p', { class: 'muted', text: '© 2026 Basharat Ahmad Hassan. All rights reserved. Keyboard: Space play/pause · F full screen · M mute · A audio · S subtitles · ← → seek · ↑ ↓ change channel · C channel list · N next episode · Ctrl+F search.' })))));
 }

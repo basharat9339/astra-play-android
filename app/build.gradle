@@ -14,7 +14,9 @@ android {
         minSdk 21
         targetSdk 34
         versionCode buildNumber
-        versionName '1.0.8'
+        versionName '1.2.1'
+        // phones and TV boxes use ARM processors: keeps the APK smaller (the VLC engine is large)
+        ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
     }
 
     signingConfigs {
@@ -46,4 +48,14 @@ android {
         abortOnError false
         checkReleaseBuilds false
     }
+}
+
+dependencies {
+    // Google ExoPlayer (Media3): the native video engine used by professional IPTV apps
+    implementation 'androidx.media3:media3-exoplayer:1.4.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.4.1'
+    implementation 'androidx.media3:media3-ui:1.4.1'
+    implementation 'androidx.annotation:annotation:1.8.2'
+    // VLC engine (same as the VLC app): movies and series, strong with IPTV servers and jumping ahead
+    implementation 'org.videolan.android:libvlc-all:3.6.5'
 }

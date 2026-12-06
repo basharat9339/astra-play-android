@@ -178,6 +178,19 @@ public class MainActivity extends Activity {
         return super.dispatchKeyEvent(event);
     }
 
+    private static final int PLAY_REQUEST = 77;
+
+    @SuppressWarnings("deprecation")
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PLAY_REQUEST) return;
+        String r = data != null ? data.getStringExtra(PlayerActivity.EXTRA_RESULT) : null;
+        if (r == null) r = "{}";
+        web.evaluateJavascript("window.astraNativeDone && window.astraNativeDone(" + Net.q(r) + ")", null);
+        web.requestFocus();
+    }
+
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
@@ -226,6 +239,22 @@ public class MainActivity extends Activity {
                 } catch (ActivityNotFoundException ignored) { }
             });
             return true;
+        }
+
+        /** Opens the native ExoPlayer for live TV, movies and series. */
+        @SuppressWarnings("deprecation")
+        @JavascriptInterface public void nativePlay(String json) {
+            runOnUiThread(() -> {
+                // movies and series: VLC engine (unless the user chose the Android engine); live TV: ExoPlayer
+                boolean vlc = false;
+                try {
+                    org.json.JSONObject p = new org.json.JSONObject(json);
+                    vlc = !"live".equals(p.optString("mode")) && !"exo".equals(p.optString("engine"));
+                } catch (Exception ignored) { }
+                Intent i = new Intent(MainActivity.this, vlc ? VlcPlayerActivity.class : PlayerActivity.class);
+                i.putExtra(PlayerActivity.EXTRA_PAYLOAD, json);
+                startActivityForResult(i, PLAY_REQUEST);
+            });
         }
 
         @JavascriptInterface public void keepScreenOn(boolean on) {

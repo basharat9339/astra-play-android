@@ -128,6 +128,7 @@ class Xtream {
 /* ---------- Settings (global) ---------- */
 const SETTINGS_DEFAULTS = {
   liveFormat: 'auto',      // auto | ts | m3u8
+  movieEngine: 'vlc',      // Android: vlc | exo (movies and series)
   liveBuffer: 'large',     // small | normal | large
   autoNext: true,
   resume: true,

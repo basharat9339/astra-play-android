@@ -223,8 +223,77 @@ public final class Server {
         String m = ct.isEmpty() ? guessMime(finalUrl.getPath()) : ct.split(";")[0].trim();
         if (code >= 300 && code < 400) code = 502;
         // closing the stream (not disconnecting) lets the next video piece reuse the same connection
-        InputStream stream = new FilterInputStream(in) { };
+        long start = rangeStart(range);
+        InputStream stream = code == 206 && start > 0
+                ? new JumpStream(in, start, parseLen(c.getHeaderField("Content-Length")))
+                : new FilterInputStream(in) { };
         return new WebResourceResponse(m, null, code, reason(code), out, stream);
+    }
+
+    private static long rangeStart(String range) {
+        if (range == null) return 0;
+        try {
+            String r = range.trim().toLowerCase(Locale.ROOT);
+            if (!r.startsWith("bytes=")) return 0;
+            String a = r.substring(6).split("-")[0].trim();
+            return a.isEmpty() ? 0 : Long.parseLong(a);
+        } catch (Exception e) { return 0; }
+    }
+
+    private static long parseLen(String v) {
+        try { return v == null ? -1 : Long.parseLong(v.trim()); } catch (Exception e) { return -1; }
+    }
+
+    /**
+     * Jumping in a movie: the server already sends the movie from the jump point, but Android's WebView
+     * also skips forward by the same amount on the stream it gets from the app (it expects the whole file).
+     * That double skip lands in the wrong place and ends in "network error". This stream recognises
+     * the WebView's skip of exactly the jump point and ignores it; any other skip is done for real.
+     */
+    static final class JumpStream extends FilterInputStream {
+        private final long start;
+        private long remaining;
+        private boolean touched;
+
+        JumpStream(InputStream in, long start, long length) {
+            super(in);
+            this.start = start;
+            this.remaining = length;
+        }
+
+        @Override public long skip(long n) throws IOException {
+            if (!touched && n == start) { touched = true; return n; } // the WebView's extra skip: already there
+            touched = true;
+            long done = 0;
+            byte[] buf = new byte[65536];
+            while (done < n) {
+                int r = super.read(buf, 0, (int) Math.min(buf.length, n - done));
+                if (r < 0) break;
+                done += r;
+            }
+            if (remaining > 0) remaining = Math.max(0, remaining - done);
+            return done;
+        }
+
+        @Override public int available() throws IOException {
+            if (remaining < 0) return super.available();
+            long a = touched ? remaining : start + remaining; // before the skip, the WebView counts from the file start
+            return (int) Math.min(Integer.MAX_VALUE, a);
+        }
+
+        @Override public int read() throws IOException {
+            touched = true;
+            int b = super.read();
+            if (b >= 0 && remaining > 0) remaining--;
+            return b;
+        }
+
+        @Override public int read(byte[] b, int off, int len) throws IOException {
+            touched = true;
+            int r = super.read(b, off, len);
+            if (r > 0 && remaining > 0) remaining = Math.max(0, remaining - r);
+            return r;
+        }
     }
 
     private static String guessMime(String p) {
