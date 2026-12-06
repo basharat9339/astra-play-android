@@ -251,7 +251,7 @@ public class PlayerActivity extends Activity {
                 .setLoadControl(load)
                 // HLS live: start close to live (fast), and only move a little further back each time the connection stutters
                 .setLivePlaybackSpeedControl(new DefaultLivePlaybackSpeedControl.Builder()
-                        .setFallbackMinPlaybackSpeed(0.97f)
+                        .setFallbackMinPlaybackSpeed(1.0f)
                         .setFallbackMaxPlaybackSpeed(1.0f)
                         .setTargetLiveOffsetIncrementOnRebufferMs(8000)
                         .build())
@@ -278,7 +278,6 @@ public class PlayerActivity extends Activity {
                 }
                 lastIndex = idx;
                 lastPos = 0;
-                if (live) player.setPlaybackSpeed(1f);
                 showTitle(idx);
                 if (live || reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) view.showController();
             }
@@ -315,7 +314,7 @@ public class PlayerActivity extends Activity {
             b.setLiveConfiguration(new MediaItem.LiveConfiguration.Builder()
                     .setTargetOffsetMs(10000)
                     .setMaxOffsetMs(Math.max(30000, liveSec * 1000L + 20000))
-                    .setMinPlaybackSpeed(0.97f)
+                    .setMinPlaybackSpeed(1.0f)
                     .setMaxPlaybackSpeed(1.0f)
                     .build());
         }
@@ -372,7 +371,6 @@ public class PlayerActivity extends Activity {
         long delta = Math.max(0, now - lastBytes);
         lastBytes = now;
         speedHist[speedAt++ % speedHist.length] = delta;
-        if (live) buildReserve();
         if (player.getPlaybackState() != Player.STATE_BUFFERING || !player.getPlayWhenReady()) { waitSecs = 0; return; }
         waitSecs++;
         String sp = delta > 0 ? "  " + speed(delta) : "";
@@ -394,22 +392,6 @@ public class PlayerActivity extends Activity {
             player.prepare();
             player.setPlayWhenReady(true);
         }
-    }
-
-    /**
-     * Live TS channels arrive at normal speed, so a reserve can only grow if we play a touch slower.
-     * Below the reserve target the channel plays at 97% speed (not noticeable, sound pitch is kept),
-     * which quietly collects a few seconds of buffer per minute; at the target it plays at normal speed.
-     * HLS channels are handled by the live speed control instead.
-     */
-    private void buildReserve() {
-        if (player.getPlaybackState() != Player.STATE_READY) return;
-        String u = currentUrl();
-        if (u == null || u.toLowerCase(Locale.ROOT).contains(".m3u8")) return;
-        long ahead = player.getTotalBufferedDuration();
-        long target = Math.min(60000, liveSec * 1000L);
-        float want = ahead < target - 2000 ? 0.97f : (ahead >= target ? 1f : player.getPlaybackParameters().speed);
-        if (Math.abs(player.getPlaybackParameters().speed - want) > 0.001f) player.setPlaybackSpeed(want);
     }
 
     private static String speed(long bytesPerSec) {

@@ -42,7 +42,8 @@ function nativePlay(payload, onDone) {
     audioLang: Settings.get('audioLang') || '',
     subLang: Settings.get('subLang') || '',
     liveBuffer: AstraPlayer.liveBuffer().delay,
-    engine: Settings.get('movieEngine') || 'vlc'
+    engine: Settings.get('movieEngine') || 'vlc',
+    liveEngine: Settings.get('liveEngine') || 'exo'
   }, payload);
   try { window.AstraNative.nativePlay(JSON.stringify(full)); return true; } catch (e) { nativeCb = null; console.error(e); return false; }
 }
@@ -1833,6 +1834,7 @@ async function renderSettings() {
   grid.append(card('Playback', 'play',
     rowEl('Live stream format', 'Auto picks the best format. Switch if channels buffer or fail to start.', select('liveFormat', [['auto', 'Auto (recommended)'], ['ts', 'MPEG-TS (.ts)'], ['m3u8', 'HLS (.m3u8)']])),
     rowEl('Live TV buffer', 'Live TV plays a little behind live and downloads ahead, so slow moments are covered (like YouTube). Bigger = smoother on weak connections.', select('liveBuffer', [['xlarge', 'Extra large (about 60 s behind live)'], ['large', 'Large (about 40 s, recommended)'], ['normal', 'Normal (about 25 s)'], ['small', 'Small (about 10 s, fastest start)']])),
+    ...(NATIVE ? [rowEl('Live TV player', 'The Android engine opens channels fastest. Try VLC if a channel will not play.', select('liveEngine', [['exo', 'Android engine (recommended)'], ['vlc', 'VLC engine']]))] : []),
     ...(NATIVE ? [rowEl('Movie & series player', 'VLC handles every file type and jumping anywhere in a movie. Switch only if a movie will not play.', select('movieEngine', [['vlc', 'VLC engine (recommended)'], ['exo', 'Android engine']]))] : []),
     rowEl('Picture size', 'How video fills the screen.', select('aspect', [['contain', 'Fit to screen'], ['cover', 'Zoom / Fill'], ['fill', 'Stretch']])),
     rowEl('Resume where I left off', 'Movies and episodes continue from your last position.', toggle('resume')),

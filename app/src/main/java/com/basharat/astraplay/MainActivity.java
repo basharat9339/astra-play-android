@@ -201,11 +201,13 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         web.onPause();
+        web.pauseTimers(); // menus fully asleep while a video plays: all processing power goes to the video
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        web.resumeTimers();
         web.onResume();
     }
 
@@ -245,11 +247,12 @@ public class MainActivity extends Activity {
         @SuppressWarnings("deprecation")
         @JavascriptInterface public void nativePlay(String json) {
             runOnUiThread(() -> {
-                // movies and series: VLC engine (unless the user chose the Android engine); live TV: ExoPlayer
-                boolean vlc = false;
+                // live TV: Android engine (ExoPlayer); movies and series: VLC engine. Either can be switched in Settings.
+                boolean vlc = true;
                 try {
                     org.json.JSONObject p = new org.json.JSONObject(json);
-                    vlc = !"live".equals(p.optString("mode")) && !"exo".equals(p.optString("engine"));
+                    if ("live".equals(p.optString("mode"))) vlc = "vlc".equals(p.optString("liveEngine", "exo"));
+                    else vlc = !"exo".equals(p.optString("engine"));
                 } catch (Exception ignored) { }
                 Intent i = new Intent(MainActivity.this, vlc ? VlcPlayerActivity.class : PlayerActivity.class);
                 i.putExtra(PlayerActivity.EXTRA_PAYLOAD, json);

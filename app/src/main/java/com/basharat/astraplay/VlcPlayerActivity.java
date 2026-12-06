@@ -50,6 +50,8 @@ public class VlcPlayerActivity extends Activity {
     private JSONArray items;
     private JSONObject payload;
     private int index;
+    private boolean live;
+    private int liveCachingMs = 3000;
     private int urlIndex;
     private int retries;
     private boolean ended, finishing, userSeeking, started;
@@ -63,7 +65,7 @@ public class VlcPlayerActivity extends Activity {
     private TextView titleView, subView, timeView, loadText;
     private ProgressBar spinner;
     private SeekBar seek;
-    private Button playBtn, nextBtn;
+    private Button playBtn, nextBtn, prevBtn;
     private boolean controlsShown = true;
 
     private final Runnable hideControls = () -> showControls(false);
@@ -96,6 +98,9 @@ public class VlcPlayerActivity extends Activity {
         items = payload.optJSONArray("items");
         if (items == null || items.length() == 0) { finish(); return; }
         index = Math.max(0, Math.min(items.length() - 1, payload.optInt("index", 0)));
+        live = "live".equals(payload.optString("mode"));
+        // live: a short reserve so channels open fast; the "Live TV buffer" setting makes it bigger
+        liveCachingMs = Math.max(1500, Math.min(6000, payload.optInt("liveBuffer", 40) * 75));
         ua = payload.optString("ua", "");
         if (ua.isEmpty()) ua = IptvDataSource.WINDOWS_UA;
 
@@ -144,14 +149,26 @@ public class VlcPlayerActivity extends Activity {
         Media m = new Media(vlc, Uri.parse(url));
         m.setHWDecoderEnabled(true, false);
         m.addOption(":http-user-agent=" + ua);
-        m.addOption(":network-caching=4000");
-        if (startMs > 1000) m.addOption(":start-time=" + String.format(Locale.US, "%.1f", startMs / 1000.0));
+        m.addOption(":network-caching=" + (live ? liveCachingMs : 4000));
+        if (live) m.addOption(":live-caching=" + liveCachingMs);
+        if (!live && startMs > 1000) m.addOption(":start-time=" + String.format(Locale.US, "%.1f", startMs / 1000.0));
         mp.setMedia(m);
         m.release();
         mp.play();
         showLoading(true, "Loading…");
         showTitle();
         nextBtn.setVisibility(idx + 1 < items.length() ? View.VISIBLE : View.GONE);
+        prevBtn.setVisibility(live && idx > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    /** Live: switch channel (wraps around the list). */
+    private void zap(int dir) {
+        int n = items.length();
+        if (n < 2) return;
+        urlIndex = 0;
+        retries = 0;
+        play((index + dir + n) % n, 0);
+        showControls(true);
     }
 
     private void onVlcEvent(MediaPlayer.Event e) {
@@ -179,6 +196,12 @@ public class VlcPlayerActivity extends Activity {
     }
 
     private void onEnded() {
+        if (live) { // the channel's stream stopped: connect again
+            retries++;
+            showLoading(true, "Reconnecting…");
+            handler.postDelayed(() -> { if (mp != null) play(index, 0); }, Math.min(5000, 700L * retries));
+            return;
+        }
         // the server sometimes closes early: if we are far from the end, continue from where we were
         if (lastDur > 0 && lastPos < lastDur - 60000 && retries < 4) {
             retries++;
@@ -206,14 +229,15 @@ public class VlcPlayerActivity extends Activity {
             play(index, at);
             return;
         }
-        if (retries < 3) {
+        if (retries < (live ? 8 : 3)) {
             retries++;
+            if (live) urlIndex = 0;
             showLoading(true, "Reconnecting…");
             handler.postDelayed(() -> { if (mp != null) play(index, at); }, 1500L * retries);
             return;
         }
         showLoading(false, null);
-        Toast.makeText(this, "This video can't be played right now.", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, live ? "This channel is not responding. Try another channel." : "This video can't be played right now.", Toast.LENGTH_LONG).show();
         showControls(true);
     }
 
@@ -359,24 +383,32 @@ public class VlcPlayerActivity extends Activity {
         Button fwd10 = btn("10 ⟳");
         Button audioBtn = btn("Audio");
         Button subsBtn = btn("Subtitles");
-        nextBtn = btn("Next ⏭");
+        nextBtn = btn(live ? "Next ch ▼" : "Next ⏭");
+        prevBtn = btn("▲ Prev ch");
+        prevBtn.setOnClickListener(v -> zap(-1));
         back10.setOnClickListener(v -> { seekTo(lastPos - 10000); scheduleHide(); });
         fwd10.setOnClickListener(v -> { seekTo(lastPos + 10000); scheduleHide(); });
         playBtn.setOnClickListener(v -> { togglePlay(); scheduleHide(); });
         audioBtn.setOnClickListener(v -> chooseTrack(true));
         subsBtn.setOnClickListener(v -> chooseTrack(false));
         nextBtn.setOnClickListener(v -> {
+            if (live) { zap(1); return; }
             try { finished.put(new JSONObject().put("i", index).put("dur", lastDur)); } catch (Exception ignored) { }
             urlIndex = 0;
             play(index + 1, 0);
         });
-        for (Button b : new Button[]{back10, playBtn, fwd10, audioBtn, subsBtn, nextBtn}) {
+        for (Button b : new Button[]{prevBtn, back10, playBtn, fwd10, audioBtn, subsBtn, nextBtn}) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
             lp.setMargins(dp(5), 0, dp(5), 0);
             row.addView(b, lp);
         }
         bottom.addView(seekRow);
         bottom.addView(row);
+        if (live) { // no seek bar or jump buttons for live channels
+            seekRow.setVisibility(View.GONE);
+            back10.setVisibility(View.GONE);
+            fwd10.setVisibility(View.GONE);
+        }
         root.addView(bottom, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
         setContentView(root);
@@ -385,8 +417,10 @@ public class VlcPlayerActivity extends Activity {
 
     private void showTitle() {
         JSONObject it = items.optJSONObject(index);
-        titleView.setText(it.optString("title"));
+        String num = live && it.optInt("num", 0) > 0 ? it.optInt("num") + "  " : "";
+        titleView.setText(num + it.optString("title"));
         String sub = it.optString("subtitle");
+        if (live) sub = "● LIVE" + (sub.isEmpty() ? "" : "   " + sub);
         subView.setText(sub);
         subView.setVisibility(sub.isEmpty() ? View.GONE : View.VISIBLE);
     }
@@ -430,6 +464,11 @@ public class VlcPlayerActivity extends Activity {
         if (mp != null && event.getAction() == KeyEvent.ACTION_DOWN) {
             int k = event.getKeyCode();
             if (k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) { togglePlay(); showControls(true); return true; }
+            if (live && (k == KeyEvent.KEYCODE_CHANNEL_UP)) { zap(-1); return true; }
+            if (live && (k == KeyEvent.KEYCODE_CHANNEL_DOWN)) { zap(1); return true; }
+            if (live && !controlsShown && k == KeyEvent.KEYCODE_DPAD_UP) { zap(-1); return true; }
+            if (live && !controlsShown && k == KeyEvent.KEYCODE_DPAD_DOWN) { zap(1); return true; }
+            if (live && !controlsShown && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)) { showControls(true); return true; }
             if (!controlsShown) {
                 if (k == KeyEvent.KEYCODE_DPAD_LEFT) { seekTo(lastPos - 10000); showControls(true); return true; }
                 if (k == KeyEvent.KEYCODE_DPAD_RIGHT) { seekTo(lastPos + 10000); showControls(true); return true; }
@@ -464,7 +503,7 @@ public class VlcPlayerActivity extends Activity {
         try {
             r.put("index", index);
             r.put("key", items.optJSONObject(index).optString("key"));
-            r.put("pos", Math.max(0, ended ? lastDur : lastPos));
+            r.put("pos", live ? 0 : Math.max(0, ended ? lastDur : lastPos));
             r.put("dur", Math.max(0, lastDur));
             r.put("ended", ended);
             r.put("finished", finished);
