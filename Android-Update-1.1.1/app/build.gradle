@@ -1,0 +1,57 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Astra Play for Android - developed by Basharat Ahmad Hassan
+def buildNumber = System.getenv('GITHUB_RUN_NUMBER') ? System.getenv('GITHUB_RUN_NUMBER').toInteger() : 1
+
+android {
+    namespace 'com.basharat.astraplay'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.basharat.astraplay'
+        minSdk 21
+        targetSdk 34
+        versionCode buildNumber
+        versionName '1.1.1'
+    }
+
+    signingConfigs {
+        release {
+            // Keep this file and password safe: every future update must be signed with the same key.
+            storeFile file('astra-release.keystore')
+            storePassword 'ZI1fRUx0HtUsnwxnHxfe'
+            keyAlias 'astraplay'
+            keyPassword 'ZI1fRUx0HtUsnwxnHxfe'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+        debug {
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // Google ExoPlayer (Media3): the native video engine used by professional IPTV apps
+    implementation 'androidx.media3:media3-exoplayer:1.4.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.4.1'
+    implementation 'androidx.media3:media3-ui:1.4.1'
+    implementation 'androidx.annotation:annotation:1.8.2'
+}
