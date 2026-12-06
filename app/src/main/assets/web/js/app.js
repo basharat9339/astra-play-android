@@ -1192,8 +1192,8 @@ async function resumeEntry(v) {
   }
 }
 
-/** Movies and episodes: on Android also try playing straight from the server if the built-in proxy fails. */
-function vodSources(url) { return Bridge.android ? [url, 'direct:' + url] : [url]; }
+/** Movies and episodes: on Android play straight from the server (seeking works natively); the built-in proxy is the fallback. */
+function vodSources(url) { return Bridge.android ? ['direct:' + url, url] : [url]; }
 
 function liveSources(id) {
   const allowed = (S.user.allowed_output_formats || []).map(String);
