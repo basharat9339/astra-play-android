@@ -128,6 +128,7 @@ class Xtream {
 /* ---------- Settings (global) ---------- */
 const SETTINGS_DEFAULTS = {
   liveFormat: 'auto',      // auto | ts | m3u8
+  liveBuffer: 'large',     // small | normal | large
   autoNext: true,
   resume: true,
   aspect: 'contain',

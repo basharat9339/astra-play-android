@@ -60,6 +60,8 @@ public final class Server {
         imgDir.mkdirs();
         vendorDir.mkdirs();
         prefs = ctx.getSharedPreferences("astra", Context.MODE_PRIVATE);
+        System.setProperty("http.keepAlive", "true");
+        System.setProperty("http.maxConnections", "16");
         String ua = prefs.getString("ua", "");
         Net.userAgent = ua.isEmpty() ? Net.DEFAULT_UA : ua;
     }
@@ -210,7 +212,7 @@ public final class Server {
         out.put("Cache-Control", "no-cache");
         if (playlist && code < 300) {
             String body = new String(Net.readAll(in, 20 << 20), StandardCharsets.UTF_8);
-            c.disconnect();
+            in.close(); // keeps the connection alive for the next request
             byte[] rewritten = rewrite(body, finalUrl).getBytes(StandardCharsets.UTF_8);
             return new WebResourceResponse("application/vnd.apple.mpegurl", "utf-8", 200, "OK", out, new ByteArrayInputStream(rewritten));
         }
@@ -220,11 +222,8 @@ public final class Server {
         }
         String m = ct.isEmpty() ? guessMime(finalUrl.getPath()) : ct.split(";")[0].trim();
         if (code >= 300 && code < 400) code = 502;
-        InputStream stream = new FilterInputStream(in) {
-            @Override public void close() throws IOException {
-                try { super.close(); } finally { c.disconnect(); }
-            }
-        };
+        // closing the stream (not disconnecting) lets the next video piece reuse the same connection
+        InputStream stream = new FilterInputStream(in) { };
         return new WebResourceResponse(m, null, code, reason(code), out, stream);
     }
 

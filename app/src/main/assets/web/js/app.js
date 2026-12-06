@@ -1199,7 +1199,8 @@ function liveSources(id) {
   const allowed = (S.user.allowed_output_formats || []).map(String);
   const pref = Settings.get('liveFormat');
   const tsOk = window.mpegts && mpegts.isSupported();
-  let order = pref === 'm3u8' ? ['m3u8', 'ts'] : pref === 'ts' ? ['ts', 'm3u8'] : (tsOk ? ['ts', 'm3u8'] : ['m3u8', 'ts']);
+  // Android: HLS first (small pieces with retries cope better with mobile/VPN connections)
+  let order = pref === 'm3u8' ? ['m3u8', 'ts'] : pref === 'ts' ? ['ts', 'm3u8'] : (tsOk && !Bridge.android ? ['ts', 'm3u8'] : ['m3u8', 'ts']);
   if (allowed.length) {
     const f = order.filter((x) => allowed.includes(x));
     if (f.length) order = f.concat(order.filter((x) => !f.includes(x)));
@@ -1694,6 +1695,7 @@ async function renderSettings() {
 
   grid.append(card('Playback', 'play',
     rowEl('Live stream format', 'Auto picks the best format. Switch if channels buffer or fail to start.', select('liveFormat', [['auto', 'Auto (recommended)'], ['ts', 'MPEG-TS (.ts)'], ['m3u8', 'HLS (.m3u8)']])),
+    rowEl('Live TV buffer', 'Live TV plays a little behind live and downloads ahead, so slow moments are covered (like YouTube). Bigger = smoother on weak connections.', select('liveBuffer', [['xlarge', 'Extra large (about 60 s behind live)'], ['large', 'Large (about 40 s, recommended)'], ['normal', 'Normal (about 25 s)'], ['small', 'Small (about 10 s, fastest start)']])),
     rowEl('Picture size', 'How video fills the screen.', select('aspect', [['contain', 'Fit to screen'], ['cover', 'Zoom / Fill'], ['fill', 'Stretch']])),
     rowEl('Resume where I left off', 'Movies and episodes continue from your last position.', toggle('resume')),
     rowEl('Auto-play next episode', 'Starts the next episode after a 10 second countdown.', toggle('autoNext')),

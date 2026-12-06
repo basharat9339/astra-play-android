@@ -183,6 +183,7 @@ class AstraPlayer {
     v.addEventListener('canplay', () => this.spinner(false));
     v.addEventListener('timeupdate', () => this.onTime());
     v.addEventListener('progress', () => this.onBuffer());
+    this.meterTimer = setInterval(() => this.updateMeter(), 1000);
     v.addEventListener('durationchange', () => this.onTime());
     v.addEventListener('volumechange', () => this.updateVolume());
     v.addEventListener('ended', () => this.onEnded());
@@ -268,6 +269,8 @@ class AstraPlayer {
   setSubtitle(text) { this.ui.sub.textContent = text || ''; }
 
   destroyEngines() {
+    this.prebufToken = null;
+    clearTimeout(this.prebufTimer);
     if (this.hls) { try { this.hls.destroy(); } catch { /* ignore */ } this.hls = null; }
     if (this.ts) {
       try { this.ts.pause(); this.ts.unload(); this.ts.detachMediaElement(); this.ts.destroy(); } catch { /* ignore */ }
@@ -301,17 +304,33 @@ class AstraPlayer {
     const playNow = () => { const p = v.play(); if (p) p.catch(() => {}); };
 
     if (clean.endsWith('.m3u8') && window.Hls && Hls.isSupported()) {
+      const lb = AstraPlayer.liveBuffer();
+      const live = !!this.opts.live;
       const hls = this.hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
-        backBufferLength: 60,
-        maxBufferLength: this.opts.live ? 20 : 45,
-        manifestLoadingMaxRetry: 3,
-        levelLoadingMaxRetry: 4,
-        fragLoadingMaxRetry: 6,
+        startFragPrefetch: true,
+        backBufferLength: live ? 30 : 60,
+        maxBufferLength: live ? lb.ahead : 60,
+        maxMaxBufferLength: live ? lb.ahead * 2 : 300,
+        maxBufferSize: 200 * 1000 * 1000,
+        maxBufferHole: 1,
+        nudgeMaxRetry: 10,
+        // play well behind the live point so there is always video ready to download ahead (like YouTube)
+        liveSyncDuration: live ? lb.delay : undefined,
+        liveMaxLatencyDuration: live ? lb.delay + 240 : undefined,
+        maxLiveSyncPlaybackRate: 1,
+        liveDurationInfinity: false,
+        manifestLoadingTimeOut: 20000,
+        manifestLoadingMaxRetry: 4,
+        levelLoadingTimeOut: 20000,
+        levelLoadingMaxRetry: 8,
+        fragLoadingTimeOut: 30000,
+        fragLoadingMaxRetry: 10,
+        fragLoadingRetryDelay: 1000,
         startPosition: startAt > 0 ? startAt : -1
       });
-      hls.on(Hls.Events.MANIFEST_PARSED, () => { playNow(); this.onTracks(); });
+      hls.on(Hls.Events.MANIFEST_PARSED, () => { if (live) this.prebuffer(lb.start).then(playNow); else playNow(); this.onTracks(); });
       hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => this.onTracks());
       hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, () => this.onTracks());
       hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, () => this.updateTrackBadges());
@@ -332,12 +351,24 @@ class AstraPlayer {
     } else if (clean.endsWith('.ts') && window.mpegts && mpegts.isSupported()) {
       const player = this.ts = mpegts.createPlayer(
         { type: 'mpegts', isLive: !!this.opts.live, url: via(url) },
-        { enableWorker: !Bridge.android, enableStashBuffer: true, stashInitialSize: 384 * 1024, liveBufferLatencyChasing: true, liveBufferLatencyMaxLatency: 8, liveBufferLatencyMinRemain: 2, lazyLoad: false, autoCleanupSourceBuffer: true }
+        {
+          enableWorker: !Bridge.android,
+          enableStashBuffer: true,
+          stashInitialSize: AstraPlayer.liveBuffer().stash,
+          lazyLoad: false,
+          liveBufferLatencyChasing: false,
+          liveSync: false,
+          autoCleanupSourceBuffer: true,
+          autoCleanupMaxBackwardDuration: 60,
+          autoCleanupMinBackwardDuration: 30,
+          fixAudioTimestampGap: true,
+          reuseRedirectedURL: true
+        }
       );
       player.on(mpegts.Events.ERROR, (type, detail) => this.fail(`Stream error (${detail || type}).`));
       player.attachMediaElement(v);
       player.load();
-      playNow();
+      if (this.opts.live) this.prebuffer(AstraPlayer.liveBuffer().start).then(playNow); else playNow();
     } else if (clean.endsWith('.m3u8') || clean.endsWith('.ts')) {
       this.fail('The video engine could not be loaded. Check your internet connection and try again.');
     } else {
@@ -369,16 +400,60 @@ class AstraPlayer {
   }
 
   /* Live streams sometimes stall: reconnect automatically */
+  /** Live buffer sizes: Large (default) is the smoothest, Small starts fastest. */
+  static liveBuffer() {
+    const lv = Settings.get('liveBuffer') || 'large';
+    // delay = how far behind live we play (seconds); start = reserve needed before playing; ahead = max reserve kept
+    if (lv === 'small') return { delay: 10, start: 3, ahead: 40, stash: 512 * 1024 };
+    if (lv === 'normal') return { delay: 25, start: 8, ahead: 90, stash: 1024 * 1024 };
+    if (lv === 'xlarge') return { delay: 60, start: 20, ahead: 180, stash: 3 * 1024 * 1024 };
+    return { delay: 40, start: 12, ahead: 150, stash: 2 * 1024 * 1024 };
+  }
+
+  bufferedAhead() {
+    const v = this.v;
+    if (!v.buffered.length) return 0;
+    const end = v.buffered.end(v.buffered.length - 1);
+    return Math.max(0, end - Math.max(v.currentTime, v.buffered.start(0)));
+  }
+
+  /** Waits until a few seconds of a live channel are downloaded before playing (max 12 s). */
+  prebuffer(seconds) {
+    clearTimeout(this.prebufTimer);
+    const token = this.prebufToken = {};
+    const t0 = Date.now();
+    return new Promise((resolve) => {
+      const check = () => {
+        if (this.prebufToken !== token) return;
+        const ahead = this.bufferedAhead();
+        if (ahead >= seconds || Date.now() - t0 > 12000) { this.spinner(false); resolve(); return; }
+        this.spinner(true, `Buffering… ${Math.min(99, Math.round(ahead / seconds * 100))}%`);
+        this.prebufTimer = setTimeout(check, 200);
+      };
+      check();
+    });
+  }
+
   armWait() {
     if (!this.opts.live) return;
     this.clearWait();
+    // 1) after 2.5 s: if there is video further ahead (a small gap), jump over it
+    this.gapTimer = setTimeout(() => {
+      const v = this.v;
+      for (let i = 0; i < v.buffered.length; i++) {
+        const s = v.buffered.start(i);
+        if (s > v.currentTime + 0.05 && v.buffered.end(i) - s > 0.5) { try { v.currentTime = s + 0.1; } catch { /* ignore */ } break; }
+      }
+      if (v.paused) v.play().catch(() => {});
+    }, 2500);
+    // 2) after 20 s without video: reconnect the channel
     this.waitTimer = setTimeout(() => {
-      if (this.reconnects >= 5) { this.fail('The channel stopped sending video.'); return; }
+      if (this.reconnects >= 6) { this.fail('The channel stopped sending video.'); return; }
       this.reconnects++;
       this.start(0);
-    }, 14000);
+    }, 20000);
   }
-  clearWait() { clearTimeout(this.waitTimer); this.waitTimer = null; }
+  clearWait() { clearTimeout(this.waitTimer); clearTimeout(this.gapTimer); this.waitTimer = this.gapTimer = null; }
 
   close() {
     this.saveProgress(true);
@@ -436,6 +511,13 @@ class AstraPlayer {
     if (this.opts.live) return;
     this.showProgress(this.v.currentTime);
     this.saveProgress(false);
+  }
+
+  updateMeter() {
+    if (!this.opts.live || this.mode === 'hidden') return;
+    const s = Math.round(this.bufferedAhead());
+    this.ui.live.innerHTML = `<span class="dot"></span>LIVE${s > 0 ? ` <span class="pl-buf-meter">· ${s}s buffered</span>` : ''}`;
+    this.ui.live.classList.toggle('low', s < 4);
   }
 
   onBuffer() {

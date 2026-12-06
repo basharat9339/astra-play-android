@@ -773,3 +773,7 @@ body.modal-open #content { overflow: hidden; }
 .player.inline .pl-error-icon { font-size: 30px; }
 .tv .ch-row:focus .ch-fav, .tv .ch-row:focus-within .ch-fav, .tv .ch-fav:focus { opacity: 1; }
 .tv .slot-empty span { display: none; }
+
+.pl-buf-meter { font-weight: 600; letter-spacing: 0; opacity: .9; }
+.pl-live.low { background: #b45309; }
+.player.inline .pl-buf-meter { display: none; }
