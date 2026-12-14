@@ -220,6 +220,7 @@ public class PlayerActivity extends Activity {
         if (live) {
             topBar.setVisibility(View.GONE);
             view.setControllerAutoShow(false);
+            view.setUseController(false);
             view.setKeepContentOnPlayerReset(true);
             view.setShowNextButton(false);
             view.setShowPreviousButton(false);
@@ -334,6 +335,8 @@ public class PlayerActivity extends Activity {
             @Override public void onPlayerError(PlaybackException error) { recover(error); }
 
             @Override public void onTracksChanged(Tracks tracks) { if (live) refreshBadges(); }
+
+            @Override public void onTrackSelectionParametersChanged(TrackSelectionParameters p) { if (live) updateButtons(); }
 
             @Override public void onVideoSizeChanged(androidx.media3.common.VideoSize size) { if (live) refreshBadges(); }
         });
@@ -470,133 +473,236 @@ public class PlayerActivity extends Activity {
         return l;
     }
 
+    private TextView osdAudio, osdSubs, osdHint;
+    /** which bar button the remote is on: -1 none, 0 audio, 1 subtitles */
+    private int osdSel = -1;
+
     private void buildOsd(FrameLayout root) {
         osd = new LinearLayout(this);
         osd.setOrientation(LinearLayout.VERTICAL);
-        osd.setPadding(dp(22), dp(18), dp(22), dp(16));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xF0181826, 0xF00B0B12});
-        bg.setCornerRadius(dp(18));
-        bg.setStroke(dp(1), 0x40FFFFFF);
+        osd.setPadding(dp(16), dp(12), dp(16), dp(12));
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xEE161622, 0xEE0B0B12});
+        bg.setCornerRadius(dp(14));
+        bg.setStroke(dp(1), 0x33FFFFFF);
         osd.setBackground(bg);
-        osd.setElevation(dp(12));
+        osd.setElevation(dp(10));
 
-        // row 1: number, name, category, clock
+        // row 1: number, name + category, clock, LIVE
         LinearLayout r1 = hrow();
-        osdNum = text(26, Color.WHITE, true);
+        osdNum = text(18, Color.WHITE, true);
         osdNum.setGravity(Gravity.CENTER);
         GradientDrawable nb = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{ACCENT, ACCENT_2});
-        nb.setCornerRadius(dp(14));
+        nb.setCornerRadius(dp(10));
         osdNum.setBackground(nb);
-        osdNum.setMinWidth(dp(76));
-        osdNum.setPadding(dp(12), 0, dp(12), 0);
-        r1.addView(osdNum, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(60)));
+        osdNum.setMinWidth(dp(52));
+        osdNum.setPadding(dp(8), 0, dp(8), 0);
+        r1.addView(osdNum, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
         LinearLayout names = new LinearLayout(this);
         names.setOrientation(LinearLayout.VERTICAL);
-        names.setPadding(dp(16), 0, dp(12), 0);
-        osdName = text(25, Color.WHITE, true);
-        osdCat = text(14, 0xFFB4B4C8, false);
-        osdCat.setPadding(0, dp(6), 0, 0);
+        names.setPadding(dp(12), 0, dp(10), 0);
+        osdName = text(17, Color.WHITE, true);
+        osdCat = text(11.5f, 0xFFA8A8BC, false);
+        osdCat.setPadding(0, dp(4), 0, 0);
         names.addView(osdName);
         names.addView(osdCat);
         r1.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout right = new LinearLayout(this);
-        right.setOrientation(LinearLayout.VERTICAL);
-        right.setGravity(Gravity.END);
-        osdClock = text(24, Color.WHITE, true);
-        TextView liveTag = text(12, Color.WHITE, true);
-        liveTag.setText("●  LIVE");
-        liveTag.setBackground(round(0xE6EF4444, 6));
-        liveTag.setPadding(dp(8), dp(4), dp(8), dp(4));
+        osdClock = text(17, Color.WHITE, true);
+        r1.addView(osdClock);
+        TextView liveTag = text(10, Color.WHITE, true);
+        liveTag.setText("● LIVE");
+        liveTag.setBackground(round(0xE6EF4444, 5));
+        liveTag.setPadding(dp(6), dp(3), dp(6), dp(3));
         LinearLayout.LayoutParams ltp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ltp.topMargin = dp(6);
-        ltp.gravity = Gravity.END;
-        right.addView(osdClock);
-        right.addView(liveTag, ltp);
-        r1.addView(right);
+        ltp.leftMargin = dp(10);
+        r1.addView(liveTag, ltp);
         osd.addView(r1);
 
-        View line = new View(this);
-        line.setBackgroundColor(0x22FFFFFF);
-        LinearLayout.LayoutParams lnp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
-        lnp.topMargin = dp(14);
-        lnp.bottomMargin = dp(12);
-        osd.addView(line, lnp);
-
-        // row 2: now playing with progress
+        // row 2: now playing + progress
         LinearLayout r2 = hrow();
         osdNowTag = tag("NOW", ACCENT);
-        osdNow = text(18, Color.WHITE, true);
-        osdNowTime = text(14, 0xFFD0D0DC, false);
+        osdNow = text(14, Color.WHITE, true);
+        osdNowTime = text(11.5f, 0xFFC8C8D6, false);
         r2.addView(osdNowTag);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        np.leftMargin = dp(12);
+        np.leftMargin = dp(8);
         r2.addView(osdNow, np);
         r2.addView(osdNowTime);
-        osd.addView(r2);
+        LinearLayout.LayoutParams r2p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r2p.topMargin = dp(10);
+        osd.addView(r2, r2p);
 
         LinearLayout track = hrow();
-        track.setBackground(round(0x26FFFFFF, 3));
+        track.setBackground(round(0x26FFFFFF, 2));
         osdProgFill = new LinearLayout(this);
         GradientDrawable pf = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{ACCENT, ACCENT_2});
-        pf.setCornerRadius(dp(3));
+        pf.setCornerRadius(dp(2));
         osdProgFill.setBackground(pf);
         osdProgRest = new LinearLayout(this);
-        track.addView(osdProgFill, new LinearLayout.LayoutParams(0, dp(5), 0f));
-        track.addView(osdProgRest, new LinearLayout.LayoutParams(0, dp(5), 1f));
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(5));
-        tp.topMargin = dp(10);
-        tp.bottomMargin = dp(12);
+        track.addView(osdProgFill, new LinearLayout.LayoutParams(0, dp(3), 0f));
+        track.addView(osdProgRest, new LinearLayout.LayoutParams(0, dp(3), 1f));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
+        tp.topMargin = dp(7);
+        tp.bottomMargin = dp(7);
         osd.addView(track, tp);
 
         // row 3: next
         LinearLayout r3 = hrow();
         r3.addView(tag("NEXT", 0xFF3F3F55));
-        osdNext = text(16, 0xFFD0D0DC, false);
-        osdNextTime = text(14, 0xFF9A9AB0, false);
+        osdNext = text(12.5f, 0xFFC8C8D6, false);
+        osdNextTime = text(11.5f, 0xFF9090A8, false);
         LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        xp.leftMargin = dp(12);
+        xp.leftMargin = dp(8);
         r3.addView(osdNext, xp);
         r3.addView(osdNextTime);
         osd.addView(r3);
 
-        // row 4: picture / audio / subtitle details + remote hint
+        // row 4: picture details, then the Audio / Subtitles buttons
         LinearLayout r4 = hrow();
         osdBadges = hrow();
         r4.addView(osdBadges, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView hint = text(13, 0xFF9A9AB0, false);
-        hint.setText("▲ ▼  Channels     OK  Audio & subtitles");
-        r4.addView(hint);
+        osdAudio = text(12, Color.WHITE, true);
+        osdSubs = text(12, Color.WHITE, true);
+        for (TextView b : new TextView[]{osdAudio, osdSubs}) {
+            b.setPadding(dp(10), dp(6), dp(10), dp(6));
+            b.setMaxWidth(dp(200));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            p.leftMargin = dp(8);
+            r4.addView(b, p);
+        }
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bp.topMargin = dp(14);
+        bp.topMargin = dp(10);
         osd.addView(r4, bp);
 
-        FrameLayout.LayoutParams op = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        op.leftMargin = dp(40);
-        op.rightMargin = dp(40);
-        op.bottomMargin = dp(28);
+        osdHint = text(10.5f, 0xFF8C8CA2, false);
+        osdHint.setGravity(Gravity.END);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hp.topMargin = dp(6);
+        osd.addView(osdHint, hp);
+
+        FrameLayout.LayoutParams op = new FrameLayout.LayoutParams(dp(640), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        op.bottomMargin = dp(22);
         osd.setVisibility(View.GONE);
         osd.setAlpha(0f);
         root.addView(osd, op);
+        paintButtons();
     }
 
     private TextView tag(String s, int color) {
-        TextView t = text(11, Color.WHITE, true);
+        TextView t = text(9.5f, Color.WHITE, true);
         t.setText(s);
         t.setLetterSpacing(0.08f);
-        t.setBackground(round(color, 6));
-        t.setPadding(dp(8), dp(4), dp(8), dp(4));
+        t.setBackground(round(color, 5));
+        t.setPadding(dp(6), dp(3), dp(6), dp(3));
         return t;
     }
 
     private TextView chip(String s, int color) {
-        TextView t = text(13, Color.WHITE, true);
+        TextView t = text(11, Color.WHITE, true);
         t.setText(s);
-        t.setBackground(round(color, 7));
-        t.setPadding(dp(9), dp(5), dp(9), dp(5));
+        t.setBackground(round(color, 6));
+        t.setPadding(dp(7), dp(4), dp(7), dp(4));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        p.rightMargin = dp(8);
+        p.rightMargin = dp(6);
         t.setLayoutParams(p);
         return t;
+    }
+
+    /** Draws the Audio / Subtitles buttons, with a bright frame on the one the remote is on. */
+    private void paintButtons() {
+        if (osdAudio == null) return;
+        TextView[] bs = {osdAudio, osdSubs};
+        for (int i = 0; i < 2; i++) {
+            boolean on = osdSel == i;
+            GradientDrawable d = round(on ? ACCENT : 0x33FFFFFF, 8);
+            if (on) d.setStroke(dp(2), 0xFFE9E3FF);
+            bs[i].setBackground(d);
+            bs[i].setScaleX(on ? 1.06f : 1f);
+            bs[i].setScaleY(on ? 1.06f : 1f);
+        }
+        osdHint.setText(osdSel >= 0 ? "◀ ▶  Choose     OK  Change     BACK  Close" : "▲ ▼  Channels     ◀ ▶ / OK  Audio & subtitles");
+    }
+
+    /* ---- audio and subtitle tracks ---- */
+
+    private static final class Trk {
+        Tracks.Group g; int i; String lang; String label; boolean sel;
+    }
+
+    private List<Trk> trackList(int type) {
+        List<Trk> out = new ArrayList<>();
+        if (player == null) return out;
+        for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+            if (g.getType() != type) continue;
+            for (int i = 0; i < g.length; i++) {
+                if (!g.isTrackSupported(i)) continue;
+                Format f = g.getTrackFormat(i);
+                Trk t = new Trk();
+                t.g = g; t.i = i; t.lang = f.language; t.sel = g.isTrackSelected(i);
+                String base = langName(f.language, (type == C.TRACK_TYPE_AUDIO ? "Audio " : "Subtitles ") + (out.size() + 1));
+                if (type == C.TRACK_TYPE_AUDIO && f.channelCount > 2) base += f.channelCount >= 6 ? " 5.1" : " " + f.channelCount + "ch";
+                if (f.label != null && !f.label.isEmpty() && !f.label.equalsIgnoreCase(base)) base += " (" + f.label + ")";
+                t.label = base;
+                out.add(t);
+            }
+        }
+        return out;
+    }
+
+    private void updateButtons() {
+        if (osdAudio == null) return;
+        boolean tuned = pendingZap < 0 && player != null && osdIndex == player.getCurrentMediaItemIndex();
+        List<Trk> a = tuned ? trackList(C.TRACK_TYPE_AUDIO) : new ArrayList<>();
+        List<Trk> s = tuned ? trackList(C.TRACK_TYPE_TEXT) : new ArrayList<>();
+        int ai = 0;
+        for (int i = 0; i < a.size(); i++) if (a.get(i).sel) ai = i;
+        osdAudio.setText(a.isEmpty() ? "♪  Audio" : "♪  " + a.get(ai).label + (a.size() > 1 ? "  " + (ai + 1) + "/" + a.size() + "  ▸" : ""));
+        int si = -1;
+        boolean textOff = player != null && player.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT);
+        if (!textOff) for (int i = 0; i < s.size(); i++) if (s.get(i).sel) si = i;
+        osdSubs.setText(s.isEmpty() ? "CC  None" : "CC  " + (si < 0 ? "Off" : s.get(si).label) + "  ▸");
+        osdSubs.setAlpha(s.isEmpty() ? 0.55f : 1f);
+        osdAudio.setAlpha(a.size() > 1 ? 1f : 0.8f);
+    }
+
+    /** OK on the Audio button: switches to the next audio language. */
+    private void nextAudio() {
+        List<Trk> a = trackList(C.TRACK_TYPE_AUDIO);
+        if (a.size() < 2) { flash(osdAudio, a.isEmpty() ? "♪  No audio choice" : "♪  Only one audio track"); return; }
+        int cur = 0;
+        for (int i = 0; i < a.size(); i++) if (a.get(i).sel) cur = i;
+        Trk t = a.get((cur + 1) % a.size());
+        TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon()
+                .setOverrideForType(new androidx.media3.common.TrackSelectionOverride(t.g.getMediaTrackGroup(), t.i));
+        if (t.lang != null && !t.lang.isEmpty() && !"und".equals(t.lang)) b.setPreferredAudioLanguage(t.lang); // next channels too
+        player.setTrackSelectionParameters(b.build());
+        osdAudio.setText("♪  " + t.label);
+    }
+
+    /** OK on the Subtitles button: Off → first language → second … → Off. */
+    private void nextSubs() {
+        List<Trk> s = trackList(C.TRACK_TYPE_TEXT);
+        if (s.isEmpty()) { flash(osdSubs, "CC  No subtitles on this channel"); return; }
+        boolean off = player.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT);
+        int cur = -1;
+        if (!off) for (int i = 0; i < s.size(); i++) if (s.get(i).sel) cur = i;
+        int nxt = cur + 1; // cur -1 (off) -> 0
+        TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon();
+        if (nxt >= s.size()) {
+            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).clearOverridesOfType(C.TRACK_TYPE_TEXT).setPreferredTextLanguage(null);
+            osdSubs.setText("CC  Off");
+        } else {
+            Trk t = s.get(nxt);
+            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .setOverrideForType(new androidx.media3.common.TrackSelectionOverride(t.g.getMediaTrackGroup(), t.i));
+            if (t.lang != null && !t.lang.isEmpty() && !"und".equals(t.lang)) b.setPreferredTextLanguage(t.lang);
+            osdSubs.setText("CC  " + t.label);
+        }
+        player.setTrackSelectionParameters(b.build());
+    }
+
+    private void flash(TextView v, String msg) {
+        v.setText(msg);
+        handler.postDelayed(this::updateButtons, 1500);
     }
 
     /** Changes channel like a receiver: the info bar follows every press at once, the picture tunes when you stop pressing. */
@@ -605,11 +711,15 @@ public class PlayerActivity extends Activity {
         if (n < 2) return;
         int from = pendingZap >= 0 ? pendingZap : player.getCurrentMediaItemIndex();
         pendingZap = ((from + dir) % n + n) % n;
+        osdSel = -1;
+        paintButtons();
         fillOsd(pendingZap);
         showOsd(true);
         handler.removeCallbacks(doZap);
         handler.postDelayed(doZap, 350);
     }
+
+    private boolean osdShown() { return osd != null && osd.getVisibility() == View.VISIBLE && osd.getAlpha() > 0.3f; }
 
     private void showOsd(boolean on) {
         if (osd == null) return;
@@ -619,12 +729,14 @@ public class PlayerActivity extends Activity {
             if (osd.getVisibility() != View.VISIBLE) {
                 osd.setVisibility(View.VISIBLE);
                 osd.setAlpha(0f);
-                osd.setTranslationY(dp(24));
+                osd.setTranslationY(dp(16));
             }
-            osd.animate().alpha(1f).translationY(0).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
-            handler.postDelayed(hideOsd, 6000);
-        } else if (osd.getVisibility() == View.VISIBLE) {
-            osd.animate().alpha(0f).translationY(dp(24)).setDuration(260).withEndAction(() -> osd.setVisibility(View.GONE)).start();
+            osd.animate().alpha(1f).translationY(0).setDuration(200).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            handler.postDelayed(hideOsd, osdSel >= 0 ? 10000 : 5000);
+        } else {
+            if (osdSel >= 0) { osdSel = -1; paintButtons(); }
+            if (osd.getVisibility() == View.VISIBLE)
+                osd.animate().alpha(0f).translationY(dp(16)).setDuration(240).withEndAction(() -> osd.setVisibility(View.GONE)).start();
         }
     }
 
@@ -637,7 +749,7 @@ public class PlayerActivity extends Activity {
         osdNum.setText(num > 0 ? String.valueOf(num) : String.valueOf(idx + 1));
         osdName.setText(it.optString("title"));
         String cat = it.optString("subtitle");
-        osdCat.setText((cat.isEmpty() ? "Live TV" : cat) + "   ·   " + (idx + 1) + " of " + items.length());
+        osdCat.setText((cat.isEmpty() ? "Live TV" : cat) + "  ·  " + (idx + 1) + " of " + items.length());
         refreshOsd();
         refreshBadges();
         loadEpg(idx);
@@ -657,20 +769,18 @@ public class PlayerActivity extends Activity {
             if (cur == null && st <= now) cur = p;
             else if (nxt == null && st > now) nxt = p;
         }
+        float f = 0f;
         if (cur != null) {
             osdNow.setText(cur.optString("title"));
-            osdNowTime.setText(clock(cur.optLong("start")) + " – " + clock(cur.optLong("end")) + "   " + Math.max(0, (cur.optLong("end") - now) / 60) + " min left");
-            float f = Math.max(0f, Math.min(1f, (now - cur.optLong("start")) / (float) Math.max(1, cur.optLong("end") - cur.optLong("start"))));
-            ((LinearLayout.LayoutParams) osdProgFill.getLayoutParams()).weight = f;
-            ((LinearLayout.LayoutParams) osdProgRest.getLayoutParams()).weight = 1f - f;
-            osdProgFill.requestLayout();
+            osdNowTime.setText(clock(cur.optLong("start")) + " – " + clock(cur.optLong("end")) + "  ·  " + Math.max(0, (cur.optLong("end") - now) / 60) + " min left");
+            f = Math.max(0f, Math.min(1f, (now - cur.optLong("start")) / (float) Math.max(1, cur.optLong("end") - cur.optLong("start"))));
         } else {
             osdNow.setText(e == null ? "Loading programme guide…" : "No programme information");
             osdNowTime.setText("");
-            ((LinearLayout.LayoutParams) osdProgFill.getLayoutParams()).weight = 0f;
-            ((LinearLayout.LayoutParams) osdProgRest.getLayoutParams()).weight = 1f;
-            osdProgFill.requestLayout();
         }
+        ((LinearLayout.LayoutParams) osdProgFill.getLayoutParams()).weight = f;
+        ((LinearLayout.LayoutParams) osdProgRest.getLayoutParams()).weight = 1f - f;
+        osdProgFill.requestLayout();
         osdNext.setText(nxt != null ? nxt.optString("title") : "—");
         osdNextTime.setText(nxt != null ? clock(nxt.optLong("start")) + " – " + clock(nxt.optLong("end")) : "");
     }
@@ -679,10 +789,11 @@ public class PlayerActivity extends Activity {
         return new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(sec * 1000));
     }
 
-    /** Picture quality, audio languages and subtitles of the channel that is playing. */
+    /** Picture quality of the channel that is playing, plus the Audio / Subtitles buttons. */
     private void refreshBadges() {
         if (osdBadges == null || player == null) return;
         osdBadges.removeAllViews();
+        updateButtons();
         if (pendingZap >= 0 || osdIndex != player.getCurrentMediaItemIndex() || player.getPlaybackState() == Player.STATE_BUFFERING && player.getVideoFormat() == null) {
             osdBadges.addView(chip("Tuning…", 0x553F3F55));
             return;
@@ -690,32 +801,14 @@ public class PlayerActivity extends Activity {
         Format v = player.getVideoFormat();
         if (v != null && v.height > 0) {
             int h = v.height;
-            String q = h >= 2000 ? "4K UHD" : h >= 1000 ? "FHD" : h >= 700 ? "HD" : "SD";
+            String q = h >= 2000 ? "4K" : h >= 1000 ? "FHD" : h >= 700 ? "HD" : "SD";
             osdBadges.addView(chip(q, h >= 700 ? 0xFF2563EB : 0xFF52525B));
             String d = v.width + "×" + v.height;
-            if (v.frameRate > 0) d += "  " + Math.round(v.frameRate) + " fps";
-            osdBadges.addView(chip(d, 0x553F3F55));
+            if (v.frameRate > 0) d += " · " + Math.round(v.frameRate) + "fps";
+            osdBadges.addView(chip(d, 0x443F3F55));
             String codec = codecName(v.sampleMimeType);
-            if (codec != null) osdBadges.addView(chip(codec, 0x553F3F55));
+            if (codec != null) osdBadges.addView(chip(codec, 0x443F3F55));
         }
-        Set<String> audio = new LinkedHashSet<>(), subs = new LinkedHashSet<>();
-        int audioCount = 0;
-        for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
-            for (int i = 0; i < g.length; i++) {
-                Format f = g.getTrackFormat(i);
-                if (g.getType() == C.TRACK_TYPE_AUDIO) { audioCount++; audio.add(langName(f.language, "Audio " + audioCount)); }
-                else if (g.getType() == C.TRACK_TYPE_TEXT) subs.add(langName(f.language, "Subtitles"));
-            }
-        }
-        if (!audio.isEmpty()) osdBadges.addView(chip("♪  " + join(audio), 0xFF0E7490));
-        osdBadges.addView(chip(subs.isEmpty() ? "CC  No subtitles" : "CC  " + join(subs), subs.isEmpty() ? 0x553F3F55 : 0xFF7C3AED));
-    }
-
-    private static String join(Set<String> s) {
-        StringBuilder b = new StringBuilder();
-        int n = 0;
-        for (String x : s) { if (n == 3) { b.append(" +").append(s.size() - 3); break; } if (n++ > 0) b.append(", "); b.append(x); }
-        return b.toString();
     }
 
     private static String langName(String code, String fallback) {
@@ -783,14 +876,34 @@ public class PlayerActivity extends Activity {
             boolean controls = view.isControllerFullyVisible();
             if (live) {
                 // like a satellite receiver: Up = next channel, Down = previous channel, always
-                if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_CHANNEL_UP || k == KeyEvent.KEYCODE_PAGE_UP) { if (controls) view.hideController(); zap(1); return true; }
-                if (k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_CHANNEL_DOWN || k == KeyEvent.KEYCODE_PAGE_DOWN) { if (controls) view.hideController(); zap(-1); return true; }
+                if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_CHANNEL_UP || k == KeyEvent.KEYCODE_PAGE_UP) { zap(1); return true; }
+                if (k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_CHANNEL_DOWN || k == KeyEvent.KEYCODE_PAGE_DOWN) { zap(-1); return true; }
                 if (k == KeyEvent.KEYCODE_INFO || k == KeyEvent.KEYCODE_GUIDE || k == KeyEvent.KEYCODE_MENU) { fillOsd(player.getCurrentMediaItemIndex()); showOsd(true); return true; }
-                if (!controls && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER)) {
-                    // first OK: channel info; OK again: options (audio language, subtitles)
-                    if (osd.getVisibility() == View.VISIBLE && osd.getAlpha() > 0.5f) { showOsd(false); view.showController(); }
-                    else { fillOsd(player.getCurrentMediaItemIndex()); showOsd(true); }
-                    return true;
+                boolean ok = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER;
+                boolean lr = k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT;
+                if (!osdShown()) {
+                    if (ok || lr) {
+                        osdSel = lr ? 0 : -1;
+                        paintButtons();
+                        fillOsd(player.getCurrentMediaItemIndex());
+                        showOsd(true);
+                        return true;
+                    }
+                } else {
+                    if (lr) {
+                        osdSel = osdSel < 0 ? 0 : (k == KeyEvent.KEYCODE_DPAD_RIGHT ? Math.min(1, osdSel + 1) : Math.max(0, osdSel - 1));
+                        paintButtons();
+                        showOsd(true);
+                        return true;
+                    }
+                    if (ok) {
+                        if (osdSel < 0) osdSel = 0;
+                        else if (osdSel == 0) nextAudio();
+                        else nextSubs();
+                        paintButtons();
+                        showOsd(true);
+                        return true;
+                    }
                 }
             }
             if (k == KeyEvent.KEYCODE_CHANNEL_UP) { player.seekToPreviousMediaItem(); return true; }
@@ -804,6 +917,7 @@ public class PlayerActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (view != null && view.isControllerFullyVisible()) { view.hideController(); return; }
+        if (live && osdSel >= 0) { osdSel = -1; paintButtons(); showOsd(true); return; }
         done();
     }
 
