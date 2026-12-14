@@ -92,8 +92,8 @@
     el.focus({ preventScroll: true });
     const behavior = quick ? 'auto' : 'smooth';
     // lists keep the cursor inside the middle band (scroll-padding) and only scroll when it reaches the edge
-    if (el.closest('.ch-list')) { if (centred) el.scrollIntoView({ block: 'center' }); else keepInBand(el, quick); return true; }
-    if (centred && !el.closest('.cat-list')) el.scrollIntoView({ block: 'center', behavior });
+    if (el.closest('.ch-list, .cat-list')) { if (centred) el.scrollIntoView({ block: 'center' }); else keepInBand(el, quick); return true; }
+    if (centred) el.scrollIntoView({ block: 'center', behavior });
     else el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior });
     if (!el.closest('#topbar') && !el.closest('.live-layout') && $('#content').contains(el)) {
       const top = el.getBoundingClientRect().top;
@@ -149,7 +149,7 @@
   }
   /** Scrolls the list only when the cursor leaves the middle part, by just the amount needed. */
   function keepInBand(el, instant) {
-    const box = el.closest('.ch-list');
+    const box = el.closest('.ch-list, .cat-list');
     if (!box) return;
     const a = el.getBoundingClientRect(), b = box.getBoundingClientRect();
     const band = Math.min(b.height * 0.28, 140);
@@ -176,11 +176,17 @@
         return put(cur || $('#live-ch-list .ch-row'), true) || true;
       }
       if (dir === 'left') return true;
-      const list = $$('#live-cat-list .cat-item');
-      const i = list.indexOf(t);
-      const j = i + (dir === 'down' ? 1 : -1) * (page ? 8 : 1);
-      if (j < 0) return put($('#live-cat-filter'), false);
-      return put(list[Math.min(list.length - 1, j)], false);
+      let el = t;
+      for (let k = page ? 8 : 1; k > 0; k--) {
+        let nx = dir === 'down' ? el.nextElementSibling : el.previousElementSibling;
+        while (nx && !nx.classList.contains('cat-item')) nx = dir === 'down' ? nx.nextElementSibling : nx.previousElementSibling;
+        if (!nx) break;
+        el = nx;
+      }
+      if (el === t) return dir === 'up' && !quick ? put($('#live-cat-filter'), false) : true;
+      el.focus({ preventScroll: true });
+      keepInBand(el, quick);
+      return true;
     }
     if (t.closest('#live-info') && dir === 'left') {
       const cur = S.liveCurrent && $(`#live-ch-list .ch-row[data-id="${CSS.escape(S.liveCurrent.id)}"]`);

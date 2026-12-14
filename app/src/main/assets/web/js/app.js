@@ -1401,8 +1401,15 @@ async function getEpg(id, limit = 4) {
 function renderLive() {
   const catList = $('#live-cat-list');
   const filter = $('#live-cat-filter');
+  let lastQ = null;
   const draw = () => {
     const q = filter.value.trim().toLowerCase();
+    // keep the list exactly where the user left it (and the cursor on the same category) when it is redrawn
+    const sameQuery = q === lastQ;
+    const keepTop = sameQuery ? catList.scrollTop : (lastQ === null ? (S.liveCatTop || 0) : 0);
+    const ae = document.activeElement;
+    const focusedId = ae && catList.contains(ae) ? ae.dataset.id : null;
+    lastQ = q;
     catList.innerHTML = '';
     const entry = (id, name, count, ic) => {
       const b = el('button', { class: 'cat-item' + (S.liveCat === id ? ' active' : ''), 'data-id': id },
@@ -1420,10 +1427,22 @@ function renderLive() {
     }
     S.live.visibleCats.filter((c) => !q || c.name.toLowerCase().includes(q))
       .forEach((c) => entry(c.id, c.name, (S.live.byCat.get(c.id) || []).length));
+    catList.scrollTop = keepTop;
+    if (focusedId) {
+      const b = catList.querySelector(`.cat-item[data-id="${CSS.escape(focusedId)}"]`);
+      if (b) b.focus({ preventScroll: true });
+    }
   };
+  catList.onscroll = () => { S.liveCatTop = catList.scrollTop; };
   filter.oninput = debounce(draw, 120);
   S.drawLiveCats = draw;
   draw();
+  requestAnimationFrame(() => {
+    const act = catList.querySelector('.cat-item.active');
+    if (!act) return;
+    const a = act.getBoundingClientRect(), b = catList.getBoundingClientRect();
+    if (a.top < b.top || a.bottom > b.bottom) catList.scrollTop += a.top - b.top - b.height / 3;
+  });
   $('#live-ch-filter').oninput = debounce(() => drawLiveChannels(), 150);
   selectLiveCat(S.liveCat);
   if (!S.live.items.length) {
