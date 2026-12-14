@@ -48,9 +48,17 @@ import androidx.media3.ui.PlayerView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -86,6 +94,23 @@ public class PlayerActivity extends Activity {
     private boolean ended;
     private final JSONArray finished = new JSONArray();
 
+    /* ---- satellite-receiver style channel info bar (live TV) ---- */
+    private LinearLayout osd, osdBadges, osdProgFill, osdProgRest;
+    private TextView osdNum, osdName, osdCat, osdClock, osdNowTag, osdNow, osdNowTime, osdNext, osdNextTime;
+    private int osdIndex = -1;
+    private int pendingZap = -1;
+    private String ua = "";
+    private final Map<Integer, JSONObject[]> epg = new HashMap<>();
+    private final Map<Integer, Long> epgAt = new HashMap<>();
+    private final ExecutorService io = Executors.newFixedThreadPool(2);
+    private final Runnable hideOsd = () -> showOsd(false);
+    private final Runnable doZap = () -> {
+        if (player == null || pendingZap < 0) return;
+        int t = pendingZap;
+        pendingZap = -1;
+        if (t != player.getCurrentMediaItemIndex()) player.seekTo(t, C.TIME_UNSET);
+    };
+
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (player != null) {
@@ -95,6 +120,7 @@ public class PlayerActivity extends Activity {
                 lastPos = player.getCurrentPosition();
                 lastDur = d == C.TIME_UNSET ? 0 : d;
                 watch();
+                if (live && osd != null && osd.getVisibility() == View.VISIBLE) refreshOsd();
             }
             handler.postDelayed(this, 1000);
         }
@@ -130,6 +156,7 @@ public class PlayerActivity extends Activity {
         player.prepare();
         player.setPlayWhenReady(true);
         showTitle(startIndex);
+        if (live) { fillOsd(startIndex); showOsd(true); }
         handler.postDelayed(tick, 1000);
     }
 
@@ -189,7 +216,15 @@ public class PlayerActivity extends Activity {
         ll.topMargin = dp(90);
         root.addView(loadView, ll);
 
-        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> topBar.setVisibility(visibility));
+        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> topBar.setVisibility(live ? View.GONE : visibility));
+        if (live) {
+            topBar.setVisibility(View.GONE);
+            view.setControllerAutoShow(false);
+            view.setKeepContentOnPlayerReset(true);
+            view.setShowNextButton(false);
+            view.setShowPreviousButton(false);
+            buildOsd(root);
+        }
         setContentView(root);
     }
 
@@ -215,6 +250,7 @@ public class PlayerActivity extends Activity {
     private void buildPlayer(JSONObject payload) {
         String chosenUa = payload.optString("ua", "");
         String ua = chosenUa.isEmpty() ? Net.userAgent : chosenUa;
+        this.ua = ua;
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setUserAgent(ua)
                 .setAllowCrossProtocolRedirects(true)
@@ -279,7 +315,9 @@ public class PlayerActivity extends Activity {
                 lastIndex = idx;
                 lastPos = 0;
                 showTitle(idx);
-                if (live || reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) view.showController();
+                if (live) {
+                    if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT && pendingZap < 0) { fillOsd(idx); showOsd(true); }
+                } else if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) view.showController();
             }
 
             @Override public void onPlaybackStateChanged(int state) {
@@ -294,6 +332,10 @@ public class PlayerActivity extends Activity {
             }
 
             @Override public void onPlayerError(PlaybackException error) { recover(error); }
+
+            @Override public void onTracksChanged(Tracks tracks) { if (live) refreshBadges(); }
+
+            @Override public void onVideoSizeChanged(androidx.media3.common.VideoSize size) { if (live) refreshBadges(); }
         });
         view.setPlayer(player);
     }
@@ -399,6 +441,339 @@ public class PlayerActivity extends Activity {
         return Math.max(1, bytesPerSec / 1000) + " KB/s";
     }
 
+    /* ---------------- channel info bar ---------------- */
+
+    private static final int ACCENT = 0xFF8B5CF6, ACCENT_2 = 0xFF22D3EE;
+
+    private TextView text(float sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setTextColor(color);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setIncludeFontPadding(false);
+        return t;
+    }
+
+    private GradientDrawable round(int color, float radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radiusDp));
+        return d;
+    }
+
+    private LinearLayout hrow() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
+    }
+
+    private void buildOsd(FrameLayout root) {
+        osd = new LinearLayout(this);
+        osd.setOrientation(LinearLayout.VERTICAL);
+        osd.setPadding(dp(22), dp(18), dp(22), dp(16));
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xF0181826, 0xF00B0B12});
+        bg.setCornerRadius(dp(18));
+        bg.setStroke(dp(1), 0x40FFFFFF);
+        osd.setBackground(bg);
+        osd.setElevation(dp(12));
+
+        // row 1: number, name, category, clock
+        LinearLayout r1 = hrow();
+        osdNum = text(26, Color.WHITE, true);
+        osdNum.setGravity(Gravity.CENTER);
+        GradientDrawable nb = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{ACCENT, ACCENT_2});
+        nb.setCornerRadius(dp(14));
+        osdNum.setBackground(nb);
+        osdNum.setMinWidth(dp(76));
+        osdNum.setPadding(dp(12), 0, dp(12), 0);
+        r1.addView(osdNum, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(60)));
+        LinearLayout names = new LinearLayout(this);
+        names.setOrientation(LinearLayout.VERTICAL);
+        names.setPadding(dp(16), 0, dp(12), 0);
+        osdName = text(25, Color.WHITE, true);
+        osdCat = text(14, 0xFFB4B4C8, false);
+        osdCat.setPadding(0, dp(6), 0, 0);
+        names.addView(osdName);
+        names.addView(osdCat);
+        r1.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.END);
+        osdClock = text(24, Color.WHITE, true);
+        TextView liveTag = text(12, Color.WHITE, true);
+        liveTag.setText("●  LIVE");
+        liveTag.setBackground(round(0xE6EF4444, 6));
+        liveTag.setPadding(dp(8), dp(4), dp(8), dp(4));
+        LinearLayout.LayoutParams ltp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ltp.topMargin = dp(6);
+        ltp.gravity = Gravity.END;
+        right.addView(osdClock);
+        right.addView(liveTag, ltp);
+        r1.addView(right);
+        osd.addView(r1);
+
+        View line = new View(this);
+        line.setBackgroundColor(0x22FFFFFF);
+        LinearLayout.LayoutParams lnp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        lnp.topMargin = dp(14);
+        lnp.bottomMargin = dp(12);
+        osd.addView(line, lnp);
+
+        // row 2: now playing with progress
+        LinearLayout r2 = hrow();
+        osdNowTag = tag("NOW", ACCENT);
+        osdNow = text(18, Color.WHITE, true);
+        osdNowTime = text(14, 0xFFD0D0DC, false);
+        r2.addView(osdNowTag);
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        np.leftMargin = dp(12);
+        r2.addView(osdNow, np);
+        r2.addView(osdNowTime);
+        osd.addView(r2);
+
+        LinearLayout track = hrow();
+        track.setBackground(round(0x26FFFFFF, 3));
+        osdProgFill = new LinearLayout(this);
+        GradientDrawable pf = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{ACCENT, ACCENT_2});
+        pf.setCornerRadius(dp(3));
+        osdProgFill.setBackground(pf);
+        osdProgRest = new LinearLayout(this);
+        track.addView(osdProgFill, new LinearLayout.LayoutParams(0, dp(5), 0f));
+        track.addView(osdProgRest, new LinearLayout.LayoutParams(0, dp(5), 1f));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(5));
+        tp.topMargin = dp(10);
+        tp.bottomMargin = dp(12);
+        osd.addView(track, tp);
+
+        // row 3: next
+        LinearLayout r3 = hrow();
+        r3.addView(tag("NEXT", 0xFF3F3F55));
+        osdNext = text(16, 0xFFD0D0DC, false);
+        osdNextTime = text(14, 0xFF9A9AB0, false);
+        LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        xp.leftMargin = dp(12);
+        r3.addView(osdNext, xp);
+        r3.addView(osdNextTime);
+        osd.addView(r3);
+
+        // row 4: picture / audio / subtitle details + remote hint
+        LinearLayout r4 = hrow();
+        osdBadges = hrow();
+        r4.addView(osdBadges, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView hint = text(13, 0xFF9A9AB0, false);
+        hint.setText("▲ ▼  Channels     OK  Audio & subtitles");
+        r4.addView(hint);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bp.topMargin = dp(14);
+        osd.addView(r4, bp);
+
+        FrameLayout.LayoutParams op = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        op.leftMargin = dp(40);
+        op.rightMargin = dp(40);
+        op.bottomMargin = dp(28);
+        osd.setVisibility(View.GONE);
+        osd.setAlpha(0f);
+        root.addView(osd, op);
+    }
+
+    private TextView tag(String s, int color) {
+        TextView t = text(11, Color.WHITE, true);
+        t.setText(s);
+        t.setLetterSpacing(0.08f);
+        t.setBackground(round(color, 6));
+        t.setPadding(dp(8), dp(4), dp(8), dp(4));
+        return t;
+    }
+
+    private TextView chip(String s, int color) {
+        TextView t = text(13, Color.WHITE, true);
+        t.setText(s);
+        t.setBackground(round(color, 7));
+        t.setPadding(dp(9), dp(5), dp(9), dp(5));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.rightMargin = dp(8);
+        t.setLayoutParams(p);
+        return t;
+    }
+
+    /** Changes channel like a receiver: the info bar follows every press at once, the picture tunes when you stop pressing. */
+    private void zap(int dir) {
+        int n = items.length();
+        if (n < 2) return;
+        int from = pendingZap >= 0 ? pendingZap : player.getCurrentMediaItemIndex();
+        pendingZap = ((from + dir) % n + n) % n;
+        fillOsd(pendingZap);
+        showOsd(true);
+        handler.removeCallbacks(doZap);
+        handler.postDelayed(doZap, 350);
+    }
+
+    private void showOsd(boolean on) {
+        if (osd == null) return;
+        handler.removeCallbacks(hideOsd);
+        osd.animate().cancel();
+        if (on) {
+            if (osd.getVisibility() != View.VISIBLE) {
+                osd.setVisibility(View.VISIBLE);
+                osd.setAlpha(0f);
+                osd.setTranslationY(dp(24));
+            }
+            osd.animate().alpha(1f).translationY(0).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            handler.postDelayed(hideOsd, 6000);
+        } else if (osd.getVisibility() == View.VISIBLE) {
+            osd.animate().alpha(0f).translationY(dp(24)).setDuration(260).withEndAction(() -> osd.setVisibility(View.GONE)).start();
+        }
+    }
+
+    private void fillOsd(int idx) {
+        if (osd == null) return;
+        JSONObject it = items.optJSONObject(idx);
+        if (it == null) return;
+        osdIndex = idx;
+        int num = it.optInt("num", 0);
+        osdNum.setText(num > 0 ? String.valueOf(num) : String.valueOf(idx + 1));
+        osdName.setText(it.optString("title"));
+        String cat = it.optString("subtitle");
+        osdCat.setText((cat.isEmpty() ? "Live TV" : cat) + "   ·   " + (idx + 1) + " of " + items.length());
+        refreshOsd();
+        refreshBadges();
+        loadEpg(idx);
+    }
+
+    /** Clock, programme guide and its progress bar. */
+    private void refreshOsd() {
+        if (osd == null || osdIndex < 0) return;
+        osdClock.setText(new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date()));
+        JSONObject[] e = epg.get(osdIndex);
+        long now = System.currentTimeMillis() / 1000;
+        JSONObject cur = null, nxt = null;
+        if (e != null) for (JSONObject p : e) {
+            if (p == null) continue;
+            long st = p.optLong("start"), en = p.optLong("end");
+            if (en <= now) continue;
+            if (cur == null && st <= now) cur = p;
+            else if (nxt == null && st > now) nxt = p;
+        }
+        if (cur != null) {
+            osdNow.setText(cur.optString("title"));
+            osdNowTime.setText(clock(cur.optLong("start")) + " – " + clock(cur.optLong("end")) + "   " + Math.max(0, (cur.optLong("end") - now) / 60) + " min left");
+            float f = Math.max(0f, Math.min(1f, (now - cur.optLong("start")) / (float) Math.max(1, cur.optLong("end") - cur.optLong("start"))));
+            ((LinearLayout.LayoutParams) osdProgFill.getLayoutParams()).weight = f;
+            ((LinearLayout.LayoutParams) osdProgRest.getLayoutParams()).weight = 1f - f;
+            osdProgFill.requestLayout();
+        } else {
+            osdNow.setText(e == null ? "Loading programme guide…" : "No programme information");
+            osdNowTime.setText("");
+            ((LinearLayout.LayoutParams) osdProgFill.getLayoutParams()).weight = 0f;
+            ((LinearLayout.LayoutParams) osdProgRest.getLayoutParams()).weight = 1f;
+            osdProgFill.requestLayout();
+        }
+        osdNext.setText(nxt != null ? nxt.optString("title") : "—");
+        osdNextTime.setText(nxt != null ? clock(nxt.optLong("start")) + " – " + clock(nxt.optLong("end")) : "");
+    }
+
+    private static String clock(long sec) {
+        return new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(sec * 1000));
+    }
+
+    /** Picture quality, audio languages and subtitles of the channel that is playing. */
+    private void refreshBadges() {
+        if (osdBadges == null || player == null) return;
+        osdBadges.removeAllViews();
+        if (pendingZap >= 0 || osdIndex != player.getCurrentMediaItemIndex() || player.getPlaybackState() == Player.STATE_BUFFERING && player.getVideoFormat() == null) {
+            osdBadges.addView(chip("Tuning…", 0x553F3F55));
+            return;
+        }
+        Format v = player.getVideoFormat();
+        if (v != null && v.height > 0) {
+            int h = v.height;
+            String q = h >= 2000 ? "4K UHD" : h >= 1000 ? "FHD" : h >= 700 ? "HD" : "SD";
+            osdBadges.addView(chip(q, h >= 700 ? 0xFF2563EB : 0xFF52525B));
+            String d = v.width + "×" + v.height;
+            if (v.frameRate > 0) d += "  " + Math.round(v.frameRate) + " fps";
+            osdBadges.addView(chip(d, 0x553F3F55));
+            String codec = codecName(v.sampleMimeType);
+            if (codec != null) osdBadges.addView(chip(codec, 0x553F3F55));
+        }
+        Set<String> audio = new LinkedHashSet<>(), subs = new LinkedHashSet<>();
+        int audioCount = 0;
+        for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+            for (int i = 0; i < g.length; i++) {
+                Format f = g.getTrackFormat(i);
+                if (g.getType() == C.TRACK_TYPE_AUDIO) { audioCount++; audio.add(langName(f.language, "Audio " + audioCount)); }
+                else if (g.getType() == C.TRACK_TYPE_TEXT) subs.add(langName(f.language, "Subtitles"));
+            }
+        }
+        if (!audio.isEmpty()) osdBadges.addView(chip("♪  " + join(audio), 0xFF0E7490));
+        osdBadges.addView(chip(subs.isEmpty() ? "CC  No subtitles" : "CC  " + join(subs), subs.isEmpty() ? 0x553F3F55 : 0xFF7C3AED));
+    }
+
+    private static String join(Set<String> s) {
+        StringBuilder b = new StringBuilder();
+        int n = 0;
+        for (String x : s) { if (n == 3) { b.append(" +").append(s.size() - 3); break; } if (n++ > 0) b.append(", "); b.append(x); }
+        return b.toString();
+    }
+
+    private static String langName(String code, String fallback) {
+        if (code == null || code.isEmpty() || "und".equals(code)) return fallback;
+        try { String n = new Locale(code).getDisplayLanguage(Locale.ENGLISH); return n.isEmpty() ? code : n; } catch (Exception e) { return code; }
+    }
+
+    private static String codecName(String mime) {
+        if (mime == null) return null;
+        if (mime.contains("hevc") || mime.contains("h265")) return "HEVC";
+        if (mime.contains("avc") || mime.contains("h264")) return "H.264";
+        if (mime.contains("mpeg2")) return "MPEG-2";
+        if (mime.contains("av01")) return "AV1";
+        if (mime.contains("vp9")) return "VP9";
+        return null;
+    }
+
+    /** Fetches now / next from the server's TV guide (kept for 10 minutes). */
+    private void loadEpg(int idx) {
+        JSONObject it = items.optJSONObject(idx);
+        String url = it == null ? "" : it.optString("epg", "");
+        if (url.isEmpty()) { if (!epg.containsKey(idx)) { epg.put(idx, new JSONObject[0]); refreshOsd(); } return; }
+        Long at = epgAt.get(idx);
+        if (at != null && System.currentTimeMillis() - at < 10 * 60 * 1000) return;
+        epgAt.put(idx, System.currentTimeMillis());
+        final String agent = ua;
+        io.execute(() -> {
+            JSONObject[] out = new JSONObject[0];
+            try {
+                java.net.HttpURLConnection c = Net.open(url, 10000, agent, null);
+                String body = new String(Net.readAll(c.getInputStream(), 2_000_000), "UTF-8");
+                c.disconnect();
+                JSONArray l = new JSONObject(body).optJSONArray("epg_listings");
+                if (l != null) {
+                    List<JSONObject> list = new ArrayList<>();
+                    for (int i = 0; i < l.length(); i++) {
+                        JSONObject x = l.optJSONObject(i);
+                        if (x == null) continue;
+                        long st = x.optLong("start_timestamp", 0), en = x.optLong("stop_timestamp", 0);
+                        if (st == 0 || en == 0) continue;
+                        list.add(new JSONObject().put("title", b64(x.optString("title"))).put("start", st).put("end", en));
+                    }
+                    out = list.toArray(new JSONObject[0]);
+                }
+            } catch (Exception ignored) { out = null; }
+            final JSONObject[] res = out;
+            runOnUiThread(() -> {
+                if (res == null) { epgAt.remove(idx); if (!epg.containsKey(idx)) epg.put(idx, new JSONObject[0]); }
+                else epg.put(idx, res);
+                if (osdIndex == idx) refreshOsd();
+            });
+        });
+    }
+
+    private static String b64(String s) {
+        try { return new String(android.util.Base64.decode(s, android.util.Base64.DEFAULT), "UTF-8").trim(); } catch (Exception e) { return s; }
+    }
+
     /* ---------------- keys ---------------- */
 
     @Override
@@ -406,8 +781,18 @@ public class PlayerActivity extends Activity {
         if (player != null && event.getAction() == KeyEvent.ACTION_DOWN) {
             int k = event.getKeyCode();
             boolean controls = view.isControllerFullyVisible();
-            if (live && !controls && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_CHANNEL_UP)) { player.seekToPreviousMediaItem(); return true; }
-            if (live && !controls && (k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_CHANNEL_DOWN)) { player.seekToNextMediaItem(); return true; }
+            if (live) {
+                // like a satellite receiver: Up = next channel, Down = previous channel, always
+                if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_CHANNEL_UP || k == KeyEvent.KEYCODE_PAGE_UP) { if (controls) view.hideController(); zap(1); return true; }
+                if (k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_CHANNEL_DOWN || k == KeyEvent.KEYCODE_PAGE_DOWN) { if (controls) view.hideController(); zap(-1); return true; }
+                if (k == KeyEvent.KEYCODE_INFO || k == KeyEvent.KEYCODE_GUIDE || k == KeyEvent.KEYCODE_MENU) { fillOsd(player.getCurrentMediaItemIndex()); showOsd(true); return true; }
+                if (!controls && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER)) {
+                    // first OK: channel info; OK again: options (audio language, subtitles)
+                    if (osd.getVisibility() == View.VISIBLE && osd.getAlpha() > 0.5f) { showOsd(false); view.showController(); }
+                    else { fillOsd(player.getCurrentMediaItemIndex()); showOsd(true); }
+                    return true;
+                }
+            }
             if (k == KeyEvent.KEYCODE_CHANNEL_UP) { player.seekToPreviousMediaItem(); return true; }
             if (k == KeyEvent.KEYCODE_CHANNEL_DOWN) { player.seekToNextMediaItem(); return true; }
             if (!controls && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER)) { view.showController(); return true; }
@@ -418,7 +803,7 @@ public class PlayerActivity extends Activity {
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
-        if (view != null && view.isControllerFullyVisible() && !live) { view.hideController(); return; }
+        if (view != null && view.isControllerFullyVisible()) { view.hideController(); return; }
         done();
     }
 
@@ -482,6 +867,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        io.shutdownNow();
         if (player != null) {
             player.release();
             player = null;

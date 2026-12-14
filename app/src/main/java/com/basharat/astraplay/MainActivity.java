@@ -271,6 +271,15 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** TV: opens the on-screen keyboard for the text box the remote is on (only after OK is pressed). */
+        @JavascriptInterface public void showKeyboard() {
+            runOnUiThread(() -> web.postDelayed(() -> {
+                if (!web.hasFocus()) web.requestFocus();
+                android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(web, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+            }, 80));
+        }
+
         @JavascriptInterface public void keepScreenOn(boolean on) {
             runOnUiThread(() -> {
                 if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

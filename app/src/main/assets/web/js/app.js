@@ -1332,7 +1332,8 @@ function nativeLive(item, list) {
   nativePlay({
     mode: 'live',
     index: at,
-    items: chans.map((c) => ({ title: c.name, subtitle: catName(c), urls: liveSources(c.id), key: 'live:' + c.id, num: c.num || 0 }))
+    items: chans.map((c) => ({ title: c.name, subtitle: catName(c), urls: liveSources(c.id), key: 'live:' + c.id, num: c.num || 0,
+      epg: `${S.api.server}/player_api.php?${S.api.creds}&action=get_short_epg&stream_id=${encodeURIComponent(c.id)}&limit=4` }))
   }, (r) => {
     const ch = chans[r.index];
     if (!ch) return;

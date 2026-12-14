@@ -8,6 +8,35 @@
 
   const SEL = 'button:not([disabled]), [tabindex="0"], input:not([type="hidden"]):not([hidden]), select, a[href]';
   let lastFocus = null; // last element the remote was on, inside the app screens
+  let quick = false;     // remote key held down: jump instantly instead of gliding
+
+  /* ---------- Text boxes: the keyboard opens only when OK is pressed, not when the cursor passes ---------- */
+  const TEXT = 'input[type="text"], input[type="password"], input[type="search"], input:not([type]), textarea';
+  function lock(el) { if (el && el.matches && el.matches(TEXT) && !el.dataset.editing) el.readOnly = true; }
+  document.addEventListener('focusin', (e) => lock(e.target), true);
+  document.addEventListener('focusout', (e) => {
+    const t = e.target;
+    if (t && t.matches && t.matches(TEXT)) { delete t.dataset.editing; t.readOnly = true; }
+  }, true);
+  function startTyping(el) {
+    el.blur();
+    el.dataset.editing = '1';
+    el.readOnly = false;
+    el.focus({ preventScroll: true });
+    try { const n = el.value.length; el.setSelectionRange(n, n); } catch { /* password fields */ }
+    try { if (window.AstraNative && AstraNative.showKeyboard) AstraNative.showKeyboard(); } catch { /* older app */ }
+  }
+  document.addEventListener('keydown', (e) => {
+    const t = e.target;
+    if ((e.key === 'Enter' || e.key === ' ') && t && t.matches && t.matches(TEXT) && !t.dataset.editing) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      startTyping(t);
+    }
+  }, true);
+  // lock any box that already exists or appears later
+  const lockAll = () => $$(TEXT).forEach((el) => { if (!el.dataset.editing) el.readOnly = true; });
+  document.addEventListener('DOMContentLoaded', lockAll);
 
   function layer() {
     if (!$('#pin-modal').classList.contains('hidden')) return $('#pin-modal');
@@ -39,8 +68,9 @@
   function put(el, centred) {
     if (!el) return false;
     el.focus({ preventScroll: true });
-    if (centred) el.scrollIntoView({ block: 'center' });
-    else el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const behavior = quick ? 'auto' : 'smooth';
+    if (centred) el.scrollIntoView({ block: 'center', behavior });
+    else el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior });
     const top = el.getBoundingClientRect().top;
     if (top < 80 && !el.closest('#topbar') && $('#content').contains(el) && !el.closest('.live-layout')) $('#content').scrollBy({ top: top - 110 });
     return true;
@@ -132,7 +162,10 @@
     const dir = dirs[e.key];
     if (!dir) return;
     const page = e.key.startsWith('Page') || e.key.startsWith('Channel');
+    quick = e.repeat;
     const t = e.target;
+    // while typing, Up/Down leave the box (and close the keyboard)
+    if (t && t.matches && t.matches(TEXT) && t.dataset.editing && (dir === 'up' || dir === 'down')) t.blur();
     // inside the full-screen player only the control buttons use this (the player handles its own keys)
     if (typeof player !== 'undefined' && player.mode === 'full' && (t === player.root || !player.root.contains(t))) return;
     if (t && t.matches && t.matches('input[type="text"], input[type="password"], input:not([type]), textarea') && (dir === 'left' || dir === 'right')) return;

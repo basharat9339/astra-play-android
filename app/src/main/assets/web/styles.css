@@ -783,7 +783,9 @@ body.modal-open #content { overflow: hidden; }
    ========================================================================= */
 /* lighter on the box's graphics chip: no live blur behind panels, no long animations */
 .tv *, .tv *::before, .tv *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-.tv .ch-row, .tv .cat-item, .tv .card { transition-duration: .08s !important; }
+.tv .ch-row, .tv .cat-item { transition: background-color .18s ease, box-shadow .18s ease, transform .18s ease, color .18s ease !important; will-change: transform; }
+.tv .card { transition-duration: .15s !important; }
+.tv input[readonly] { caret-color: transparent; cursor: default; }
 .tv #topbar { background: rgba(10, 10, 16, .97); }
 
 /* Live TV: three clear columns sized for a TV screen */
