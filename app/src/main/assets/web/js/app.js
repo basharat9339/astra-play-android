@@ -1468,6 +1468,7 @@ function drawLiveChannels() {
       if (!en.isIntersecting) return;
       liveObserver.unobserve(en.target);
       if (en.target.classList.contains('sentinel')) { en.target.remove(); more(); return; }
+      loadLogo(en.target);
       epgQueue.push(en.target);
       pumpEpg();
     });
@@ -1522,7 +1523,7 @@ function liveRow(c, i) {
   const fav = Store.isFav('live', c.id);
   const r = el('div', { class: 'ch-row', 'data-id': c.id, tabindex: 0 },
     el('span', { class: 'ch-num', text: String(c.num || i + 1) }),
-    el('div', { class: 'ch-logo-sm', style: { '--h': hueOf(c.id) } }, imgEl(c.icon, '', 120) || el('span', { text: initials(c.name) })),
+    el('div', { class: 'ch-logo-sm', style: { '--h': hueOf(c.id) } }, el('span', { text: initials(c.name) }), lazyLogo(c.icon)),
     el('div', { class: 'ch-text' }, el('div', { class: 'ch-title', text: c.name }), el('div', { class: 'ch-epg' })),
     el('button', { class: 'ch-fav' + (fav ? ' on' : ''), title: fav ? 'Remove from favorites' : 'Add to favorites', html: icon(fav ? 'star' : 'starOutline') }));
   r.addEventListener('click', (e) => {
@@ -1548,6 +1549,24 @@ function liveRow(c, i) {
 }
 
 let epgWait = 0;
+/** Channel logos: the picture is fetched only when its row scrolls into view (TV boxes stay fast). */
+function lazyLogo(src) {
+  if (!src) return null;
+  const i = el('img', { alt: '', decoding: 'async', draggable: 'false' });
+  i.dataset.src = pic(src, 120);
+  i.addEventListener('error', () => i.remove());
+  i.addEventListener('load', () => i.classList.add('loaded'));
+  return i;
+}
+let logoWait = [];
+function loadLogo(row) {
+  const i = row.querySelector('img[data-src]');
+  if (!i) return;
+  if (window.tvFast) { logoWait.push(row); return; }
+  i.src = i.dataset.src;
+  delete i.dataset.src;
+}
+
 function pumpEpg() {
   // TV: while the remote button is held down, rows fly past: only fetch guides for rows that stay on screen
   if (window.tvFast) { if (!epgWait) epgWait = setTimeout(() => { epgWait = 0; pumpEpg(); }, 300); return; }
@@ -1572,7 +1591,10 @@ function isOnScreen(r) {
   const a = r.getBoundingClientRect(), b = box.getBoundingClientRect();
   return a.bottom > b.top - 200 && a.top < b.bottom + 200;
 }
-window.astraFastDone = () => { epgQueue = []; $$('#live-ch-list .ch-row').filter(isOnScreen).forEach((r) => { if (!$('.epg-now', r)) epgQueue.push(r); }); pumpEpg(); };
+window.astraFastDone = () => {
+  const waiting = logoWait; logoWait = [];
+  waiting.filter((r) => r.isConnected && isOnScreen(r)).forEach(loadLogo);
+  epgQueue = []; $$('#live-ch-list .ch-row').filter(isOnScreen).forEach((r) => { if (!$('.epg-now', r)) epgQueue.push(r); }); pumpEpg(); };
 
 function highlightLive(id, scroll = true) {
   $$('#live-ch-list .ch-row').forEach((r) => r.classList.toggle('active', r.dataset.id === id));

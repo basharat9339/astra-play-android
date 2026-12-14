@@ -221,6 +221,7 @@ public class PlayerActivity extends Activity {
             topBar.setVisibility(View.GONE);
             view.setControllerAutoShow(false);
             view.setUseController(false);
+            view.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER); // loading shows in the channel bar
             view.setKeepContentOnPlayerReset(true);
             view.setShowNextButton(false);
             view.setShowPreviousButton(false);
@@ -323,8 +324,14 @@ public class PlayerActivity extends Activity {
 
             @Override public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_READY) { retries = 0; waitSecs = 0; unstickTries = 0; }
-                loadView.setVisibility(state == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
-                if (state == Player.STATE_BUFFERING) loadView.setText("Loading…");
+                if (live) {
+                    loadView.setVisibility(View.GONE);
+                    if (state == Player.STATE_BUFFERING) setLoading(true, "Tuning…");
+                    else if (state == Player.STATE_READY) { setLoading(false, null); refreshBadges(); }
+                } else {
+                    loadView.setVisibility(state == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
+                    if (state == Player.STATE_BUFFERING) loadView.setText("Loading…");
+                }
                 if (state == Player.STATE_ENDED && !live) {
                     ended = true;
                     lastPos = lastDur;
@@ -419,6 +426,7 @@ public class PlayerActivity extends Activity {
         if (player.getPlaybackState() != Player.STATE_BUFFERING || !player.getPlayWhenReady()) { waitSecs = 0; return; }
         waitSecs++;
         String sp = delta > 0 ? "  " + speed(delta) : "";
+        if (live) { setLoading(true, delta > 0 ? "Loading…" + sp : (waitSecs > 4 ? "Waiting for the server…" : "Tuning…")); return; }
         if (!live && IptvDataSource.rangeIgnored) loadView.setText("Server doesn't support jumping, reading ahead…" + sp);
         else loadView.setText(delta > 0 ? "Loading…" + sp : (waitSecs > 4 ? "Waiting for the server…" : "Loading…"));
         if (live) return;
@@ -473,7 +481,20 @@ public class PlayerActivity extends Activity {
         return l;
     }
 
-    private TextView osdAudio, osdSubs, osdHint;
+    private TextView osdAudio, osdSubs, osdHint, osdLoadText;
+    private LinearLayout osdLoad;
+    private boolean buffering;
+
+    /** Live TV: loading is shown inside the channel bar (no separate box in the middle of the picture). */
+    private void setLoading(boolean on, String msg) {
+        if (osdLoad == null) return;
+        buffering = on;
+        osdLoad.setVisibility(on ? View.VISIBLE : View.GONE);
+        osdHint.setVisibility(on ? View.GONE : View.VISIBLE);
+        if (msg != null) osdLoadText.setText(msg);
+        if (on) { showOsd(true); handler.removeCallbacks(hideOsd); }
+        else if (osdShown()) { handler.removeCallbacks(hideOsd); handler.postDelayed(hideOsd, osdSel >= 0 ? 10000 : 3500); }
+    }
     /** which bar button the remote is on: -1 none, 0 audio, 1 subtitles */
     private int osdSel = -1;
 
@@ -505,6 +526,20 @@ public class PlayerActivity extends Activity {
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         cp.leftMargin = dp(10);
         r1.addView(osdCat, cp);
+        osdLoad = hrow();
+        android.widget.ProgressBar sp0 = new android.widget.ProgressBar(this);
+        sp0.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(0xFFA78BFA));
+        osdLoad.addView(sp0, new LinearLayout.LayoutParams(dp(14), dp(14)));
+        osdLoadText = text(11, 0xFFE9E3FF, true);
+        LinearLayout.LayoutParams lt = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lt.leftMargin = dp(6);
+        osdLoad.addView(osdLoadText, lt);
+        osdLoad.setPadding(dp(8), dp(3), dp(10), dp(3));
+        osdLoad.setBackground(round(0x337C3AED, 8));
+        osdLoad.setVisibility(View.GONE);
+        LinearLayout.LayoutParams lp0 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp0.rightMargin = dp(12);
+        r1.addView(osdLoad, lp0);
         osdHint = text(10.5f, 0xFF8C8CA2, false);
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hp.rightMargin = dp(14);
@@ -584,8 +619,8 @@ public class PlayerActivity extends Activity {
 
         // nearly the full width of the screen, slim in height
         FrameLayout.LayoutParams op = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        op.leftMargin = dp(36);
-        op.rightMargin = dp(36);
+        op.leftMargin = dp(64);
+        op.rightMargin = dp(64);
         op.bottomMargin = dp(18);
         osd.setVisibility(View.GONE);
         osd.setAlpha(0f);
@@ -718,6 +753,7 @@ public class PlayerActivity extends Activity {
         int from = pendingZap >= 0 ? pendingZap : player.getCurrentMediaItemIndex();
         pendingZap = ((from + dir) % n + n) % n;
         osdSel = -1;
+        if (osdLoad != null) { osdLoad.setVisibility(View.VISIBLE); osdHint.setVisibility(View.GONE); osdLoadText.setText("Tuning…"); }
         paintButtons();
         fillOsd(pendingZap);
         showOsd(true);
@@ -738,7 +774,7 @@ public class PlayerActivity extends Activity {
                 osd.setTranslationY(dp(16));
             }
             osd.animate().alpha(1f).translationY(0).setDuration(200).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
-            handler.postDelayed(hideOsd, osdSel >= 0 ? 10000 : 5000);
+            if (!buffering) handler.postDelayed(hideOsd, osdSel >= 0 ? 10000 : 5000);
         } else {
             if (osdSel >= 0) { osdSel = -1; paintButtons(); }
             if (osd.getVisibility() == View.VISIBLE)

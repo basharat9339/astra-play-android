@@ -92,7 +92,8 @@
     el.focus({ preventScroll: true });
     const behavior = quick ? 'auto' : 'smooth';
     // lists keep the cursor inside the middle band (scroll-padding) and only scroll when it reaches the edge
-    if (centred && !el.closest('.ch-list, .cat-list')) el.scrollIntoView({ block: 'center', behavior });
+    if (el.closest('.ch-list')) { if (centred) el.scrollIntoView({ block: 'center' }); else keepInBand(el, quick); return true; }
+    if (centred && !el.closest('.cat-list')) el.scrollIntoView({ block: 'center', behavior });
     else el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior });
     const top = el.getBoundingClientRect().top;
     if (top < 80 && !el.closest('#topbar') && $('#content').contains(el) && !el.closest('.live-layout')) $('#content').scrollBy({ top: top - 110 });
@@ -114,6 +115,50 @@
     return put(list.find((e) => e.matches('.btn-primary, .card, .ch-row, .nav-btn.active')) || list[0], false);
   }
 
+  /* ---------- Channel list: light, frame-paced movement (smooth even when a button is held down) ---------- */
+  let pend = 0, raf = 0;
+  function stepRows(n) {
+    pend += n;
+    if (!raf) raf = requestAnimationFrame(applyRows);
+    return true;
+  }
+  function applyRows() {
+    raf = 0;
+    const n = Math.max(-8, Math.min(8, pend));
+    pend = 0;
+    const cur = document.activeElement;
+    if (!n || !cur || !cur.classList || !cur.classList.contains('ch-row')) return;
+    let el = cur;
+    for (let k = Math.abs(n); k > 0; k--) {
+      let nx = n > 0 ? el.nextElementSibling : el.previousElementSibling;
+      while (nx && !nx.classList.contains('ch-row')) {
+        if (n > 0 && nx.classList.contains('sentinel') && S.liveMore) { S.liveMore(); nx = el.nextElementSibling; continue; }
+        nx = n > 0 ? nx.nextElementSibling : nx.previousElementSibling;
+      }
+      if (!nx) break;
+      el = nx;
+    }
+    if (el === cur) {
+      if (n < 0 && !quick) put($('#live-ch-filter'), false); // top of the list: search box
+      return;
+    }
+    el.focus({ preventScroll: true });
+    keepInBand(el, quick);
+  }
+  /** Scrolls the list only when the cursor leaves the middle part, by just the amount needed. */
+  function keepInBand(el, instant) {
+    const box = el.closest('.ch-list');
+    if (!box) return;
+    const a = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+    const band = Math.min(b.height * 0.28, 140);
+    let d = 0;
+    if (a.top < b.top + band) d = a.top - (b.top + band);
+    else if (a.bottom > b.bottom - band) d = a.bottom - (b.bottom - band);
+    if (!d) return;
+    if (instant) box.scrollTop += d;
+    else box.scrollBy({ top: d, behavior: 'smooth' });
+  }
+
   /* ---------- Live TV: fixed, predictable paths for the remote ---------- */
   const rows = () => $$('#live-ch-list .ch-row');
   function liveKey(dir, t, page) {
@@ -121,17 +166,7 @@
     if (t.matches('.ch-row')) {
       if (dir === 'left') { const c = $('#live-cat-list .cat-item.active') || $('#live-cat-list .cat-item'); return put(c, false); }
       if (dir === 'right') { const w = $('#live-info .li-actions .btn-primary'); return w ? put(w, false) : true; }
-      let list = rows();
-      let i = list.indexOf(t);
-      const step = (dir === 'down' ? 1 : -1) * (page ? 8 : 1);
-      let j = i + step;
-      if (j >= list.length && S.liveMore) { S.liveMore(); list = rows(); }
-      j = Math.max(0, Math.min(list.length - 1, j));
-      if (j === i) {
-        if (dir === 'up') { const f = $('#live-ch-filter'); return put(f, false); } // top of the list: search box
-        return true; // bottom: stay
-      }
-      return put(list[j], true);
+      return stepRows((dir === 'down' ? 1 : -1) * (page ? 8 : 1));
     }
     if (t.matches('#live-cat-list .cat-item')) {
       if (dir === 'right') {
@@ -221,9 +256,6 @@
     quick = e.repeat;
     if (quick) {
       // held down: at most one step per frame, everything else waits until the button is released
-      const now = performance.now();
-      if (now - lastStep < 42) { e.preventDefault(); e.stopPropagation(); return; }
-      lastStep = now;
       if (!fastOn) { fastOn = true; document.documentElement.classList.add('tv-fast'); window.tvFast = true; }
       clearTimeout(fastOff);
       fastOff = setTimeout(endFast, 260);
@@ -254,7 +286,8 @@
     if (ae && ae !== document.body && layer().contains(ae) && visible(ae)) return;
     restore();
   }, 300);
-  new MutationObserver(firstFocus).observe(document.body, { attributes: true, childList: true, subtree: true, attributeFilter: ['class'] });
+  new MutationObserver(firstFocus).observe(document.body, { attributes: true, subtree: true, attributeFilter: ['class'] });
+  document.addEventListener('focusout', (e) => { if (!e.relatedTarget) firstFocus(); });
   document.addEventListener('DOMContentLoaded', firstFocus);
 
   // called by the Android app when it comes back from the video player or from the home screen

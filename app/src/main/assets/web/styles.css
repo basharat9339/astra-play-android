@@ -866,8 +866,13 @@ body.modal-open #content { overflow: hidden; }
 .tv #login .login-wrap { padding-bottom: 22px; }
 
 /* TV: fast, steady scrolling through long channel lists */
-.tv .ch-list, .tv .cat-list { scroll-padding-block: 28%; overscroll-behavior: contain; }
-.tv .ch-row { contain: layout paint style; content-visibility: auto; contain-intrinsic-size: auto 56px; }
+.tv .ch-list, .tv .cat-list { overscroll-behavior: contain; }
+.tv .ch-row { contain: layout paint style; }
 .tv .cat-item { contain: layout paint style; }
 /* while a button is held down: no animations at all, nothing to blink */
 .tv.tv-fast .ch-row, .tv.tv-fast .cat-item, .tv.tv-fast .ch-row * { transition: none !important; animation: none !important; }
+
+.tv .ch-logo-sm img { opacity: 0; transition: opacity .2s; }
+.tv .ch-logo-sm img.loaded { opacity: 1; }
+.tv.tv-fast .ch-logo-sm img { transition: none; }
+.tv .ch-logo-sm:has(img.loaded) > span { visibility: hidden; }

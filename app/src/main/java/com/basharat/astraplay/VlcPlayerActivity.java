@@ -322,7 +322,8 @@ public class VlcPlayerActivity extends Activity {
         bg.addState(new int[]{}, normal);
         b.setBackground(bg);
         b.setStateListAnimator(null);
-        b.setOnFocusChangeListener((v, has) -> v.animate().scaleX(has ? 1.1f : 1f).scaleY(has ? 1.1f : 1f).setDuration(140).start());
+        b.setOnFocusChangeListener((v, has) -> v.animate().scaleX(has ? 1.12f : 1f).scaleY(has ? 1.12f : 1f).translationZ(has ? dp(6) : 0)
+                .setDuration(200).setInterpolator(new android.view.animation.OvershootInterpolator(has ? 1.6f : 0f)).start());
         b.setPadding(dp(14), 0, dp(14), 0);
         b.setMinWidth(dp(48));
         b.setMinimumWidth(dp(48));
@@ -360,8 +361,8 @@ public class VlcPlayerActivity extends Activity {
         // top: title
         top = new LinearLayout(this);
         top.setOrientation(LinearLayout.VERTICAL);
-        top.setPadding(dp(24), dp(16), dp(24), dp(28));
-        top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xCC000000, 0x00000000}));
+        top.setPadding(dp(28), dp(20), dp(28), dp(40));
+        top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xDD05050A, 0x66000000, 0x00000000}));
         titleView = new TextView(this);
         titleView.setTextColor(Color.WHITE);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
@@ -378,17 +379,20 @@ public class VlcPlayerActivity extends Activity {
         // bottom: seek bar + buttons
         bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.VERTICAL);
-        bottom.setPadding(dp(20), dp(30), dp(20), dp(14));
-        bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, 0xDD000000}));
+        bottom.setPadding(dp(28), dp(48), dp(28), dp(18));
+        bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, 0x99000000, 0xEE05050A}));
 
         LinearLayout seekRow = new LinearLayout(this);
         seekRow.setGravity(Gravity.CENTER_VERTICAL);
         seek = new SeekBar(this);
         seek.setFocusable(true);
+        seek.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF8B5CF6));
+        seek.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x55FFFFFF));
+        seek.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         seek.setOnFocusChangeListener((v, has) -> {
             seek.setThumbTintList(android.content.res.ColorStateList.valueOf(has ? 0xFFA78BFA : Color.WHITE));
             seek.setProgressTintList(android.content.res.ColorStateList.valueOf(has ? 0xFFA78BFA : 0xFF8B5CF6));
-            v.animate().scaleY(has ? 1.5f : 1f).setDuration(140).start();
+            v.animate().scaleY(has ? 1.6f : 1f).setDuration(200).setInterpolator(easeOut).start();
         });
         timeView = new TextView(this);
         timeView.setTextColor(Color.WHITE);
@@ -406,7 +410,10 @@ public class VlcPlayerActivity extends Activity {
 
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER);
-        row.setPadding(0, dp(6), 0, 0);
+        row.setPadding(0, dp(12), 0, dp(4));
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
+        bottom.setClipChildren(false);
         Button back10 = btn("⟲ 10");
         playBtn = btn("❚❚");
         Button fwd10 = btn("10 ⟳");
@@ -472,12 +479,31 @@ public class VlcPlayerActivity extends Activity {
         if (text != null) loadText.setText(text);
     }
 
+    private final android.view.animation.Interpolator easeOut = new android.view.animation.DecelerateInterpolator(2f);
+    private final android.view.animation.Interpolator easeIn = new android.view.animation.AccelerateInterpolator(1.5f);
+
+    /** Controls glide in from the edges and fade, instead of popping on and off. */
     private void showControls(boolean on) {
+        boolean was = controlsShown;
         controlsShown = on;
-        top.setVisibility(on ? View.VISIBLE : View.GONE);
-        bottom.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (on) { scheduleHide(); if (!bottom.hasFocus()) playBtn.requestFocus(); }
-        else handler.removeCallbacks(hideControls);
+        top.animate().cancel();
+        bottom.animate().cancel();
+        if (on) {
+            if (!was || top.getVisibility() != View.VISIBLE) {
+                top.setVisibility(View.VISIBLE);
+                bottom.setVisibility(View.VISIBLE);
+                top.setAlpha(0f); top.setTranslationY(-dp(24));
+                bottom.setAlpha(0f); bottom.setTranslationY(dp(36));
+            }
+            top.animate().alpha(1f).translationY(0).setDuration(260).setInterpolator(easeOut).start();
+            bottom.animate().alpha(1f).translationY(0).setDuration(300).setInterpolator(easeOut).start();
+            scheduleHide();
+            if (!bottom.hasFocus()) playBtn.requestFocus();
+        } else {
+            handler.removeCallbacks(hideControls);
+            top.animate().alpha(0f).translationY(-dp(24)).setDuration(220).setInterpolator(easeIn).withEndAction(() -> { if (!controlsShown) top.setVisibility(View.GONE); }).start();
+            bottom.animate().alpha(0f).translationY(dp(36)).setDuration(240).setInterpolator(easeIn).withEndAction(() -> { if (!controlsShown) bottom.setVisibility(View.GONE); }).start();
+        }
     }
 
     private void scheduleHide() {
