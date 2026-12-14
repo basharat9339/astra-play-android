@@ -1338,7 +1338,12 @@ function nativeLive(item, list) {
     if (!ch) return;
     S.liveCurrent = ch;
     Store.pushRecentLive(ch.id);
-    if (S.view === 'live' && S.built.live) { highlightLive(ch.id); renderLiveInfo(ch); }
+    if (S.view === 'live' && S.built.live) {
+      ensureLiveRow(ch.id);
+      highlightLive(ch.id);
+      renderLiveInfo(ch);
+      if (IS_TV) { focusLiveRow(ch.id); setTimeout(() => focusLiveRow(ch.id), 250); }
+    }
     S.built.home = false;
   });
 }
@@ -1481,9 +1486,36 @@ function drawLiveChannels() {
     if (shown < list.length) { const s = el('div', { class: 'sentinel' }); box.append(s); liveObserver.observe(s); }
     $$('.ch-row:not([data-obs])', box).forEach((r) => { r.dataset.obs = 1; liveObserver.observe(r); });
   };
+  S.liveMore = () => { $$('.sentinel', box).forEach((n) => n.remove()); if (shown < list.length) more(); };
+  S.liveShown = () => shown;
   more();
   if (S.liveCurrent) highlightLive(S.liveCurrent.id, false);
 }
+
+/** TV: makes sure a channel's row exists (long lists are drawn 120 rows at a time). */
+function ensureLiveRow(id) {
+  let r = $(`#live-ch-list .ch-row[data-id="${CSS.escape(id)}"]`);
+  if (r) return r;
+  const idx = S.liveList.findIndex((c) => c.id === id);
+  if (idx < 0 || !S.liveMore) return null;
+  let guard = 0;
+  while (!r && S.liveShown() <= idx && guard++ < 200) {
+    S.liveMore();
+    r = $(`#live-ch-list .ch-row[data-id="${CSS.escape(id)}"]`);
+  }
+  return r;
+}
+
+/** TV: puts the remote's cursor on the channel that is playing (or was last played), centred in the list. */
+function focusLiveRow(id) {
+  if (!id || S.view !== 'live') return false;
+  const r = ensureLiveRow(id);
+  if (!r) return false;
+  r.focus({ preventScroll: true });
+  r.scrollIntoView({ block: 'center' });
+  return true;
+}
+window.focusLiveRow = focusLiveRow;
 
 function liveRow(c, i) {
   const fav = Store.isFav('live', c.id);
@@ -1557,6 +1589,7 @@ async function renderLiveInfo(c) {
   const box = $('#live-info');
   const fav = Store.isFav('live', c.id);
   const cat = S.live.catMap.get(c.cat);
+  const hadFocus = box.contains(document.activeElement);
   box.innerHTML = '';
   box.append(
     el('div', { class: 'li-head' },
@@ -1566,6 +1599,7 @@ async function renderLiveInfo(c) {
         el('button', { class: 'btn-circle' + (fav ? ' on' : ''), title: 'Favorite', html: icon(fav ? 'star' : 'starOutline'), onclick: () => { Store.toggleFav('live', c.id); renderLiveInfo(c); drawLiveRowFav(c.id); if (S.drawLiveCats) S.drawLiveCats(); S.built.home = false; } }),
         el('button', { class: 'btn btn-primary', html: NATIVE ? icon('play') + '<span>Watch</span>' : icon('fullscreen') + '<span>Full screen</span>', onclick: () => (NATIVE ? nativeLive(c, S.liveList) : player.openFull()) }))),
     el('div', { class: 'li-epg' }, el('div', { class: 'li-epg-title', text: 'TV Guide' }), el('div', { class: 'li-epg-list' }, el('div', { class: 'skeleton line' }), el('div', { class: 'skeleton line' }))));
+  if (hadFocus) { const w = $('.li-actions .btn-primary', box); if (w) w.focus({ preventScroll: true }); }
   let list = [];
   try { list = await getEpg(c.id, 8); } catch { /* no epg */ }
   if (S.liveCurrent !== c) return;

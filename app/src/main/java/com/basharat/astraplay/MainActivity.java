@@ -50,7 +50,7 @@ public class MainActivity extends Activity {
             w.setStatusBarColor(Color.rgb(7, 7, 11));
             w.setNavigationBarColor(Color.rgb(10, 10, 16));
         }
-        tv = detectTv();
+        tv = true; // Astra Play TV: built for Android TV boxes (Mi TV Box S Gen 3)
         server = new Server(this);
 
         root = new FrameLayout(this);
@@ -74,6 +74,9 @@ public class MainActivity extends Activity {
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);
         s.setTextZoom(100);
+        // MAIN TV FIX: by default the WebView jumps to the first item on the page ("All channels")
+        // every time it gets focus back (after the player closes). Keep the cursor where it was.
+        s.setNeedInitialFocus(false);
         if (Build.VERSION.SDK_INT >= 21) s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setUserAgentString(s.getUserAgentString() + " AstraPlay/" + versionName());
 
@@ -174,7 +177,7 @@ public class MainActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         // TV remotes: make sure the page gets the D-pad even when nothing is focused yet
-        if (event.getAction() == KeyEvent.ACTION_DOWN && customView == null && !web.hasFocus()) web.requestFocus();
+        if (event.getAction() == KeyEvent.ACTION_DOWN && customView == null && !web.hasFocus()) { web.requestFocus(); restoreCursor(); }
         return super.dispatchKeyEvent(event);
     }
 
@@ -188,7 +191,8 @@ public class MainActivity extends Activity {
         String r = data != null ? data.getStringExtra(PlayerActivity.EXTRA_RESULT) : null;
         if (r == null) r = "{}";
         web.evaluateJavascript("window.astraNativeDone && window.astraNativeDone(" + Net.q(r) + ")", null);
-        web.requestFocus();
+        if (!web.hasFocus()) web.requestFocus();
+        restoreCursor();
     }
 
     @Override
@@ -209,6 +213,13 @@ public class MainActivity extends Activity {
         super.onResume();
         web.resumeTimers();
         web.onResume();
+        if (!web.hasFocus()) web.requestFocus();
+        restoreCursor();
+    }
+
+    /** Puts the remote's cursor back on the channel / item the user was on. */
+    private void restoreCursor() {
+        web.postDelayed(() -> web.evaluateJavascript("window.astraResume && window.astraResume()", null), 60);
     }
 
     @Override

@@ -1,8 +1,8 @@
-name: Build Astra Play APK
+name: Build Astra Play TV APK
 
 on:
   push:
-    branches: [main, master]
+    branches: [tv]
   workflow_dispatch:
 
 permissions:
@@ -41,19 +41,21 @@ jobs:
       - name: Name APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/Astra-Play-1.0.8.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/Astra-Play-TV-1.4.0.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Astra-Play-APK
+          name: Astra-Play-TV-APK
           path: dist/*.apk
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-build-${{ github.run_number }}
-          name: Astra Play for Android (build ${{ github.run_number }})
-          make_latest: true
+          tag_name: tv-build-${{ github.run_number }}
+          name: Astra Play TV (build ${{ github.run_number }})
+          make_latest: false
+          prerelease: true
+          target_commitish: tv
           files: dist/*.apk
           body: |
-            Astra-Play-1.0.8.apk for Android phones, tablets, Android TV and Fire TV.
+            Astra-Play-TV-1.4.0.apk for Android TV boxes (Xiaomi Mi TV Box S Gen 3), Google TV and Fire TV.
             Developed by Basharat Ahmad Hassan.

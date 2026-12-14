@@ -777,3 +777,42 @@ body.modal-open #content { overflow: hidden; }
 .pl-buf-meter { font-weight: 600; letter-spacing: 0; opacity: .9; }
 .pl-live.low { background: #b45309; }
 .player.inline .pl-buf-meter { display: none; }
+
+/* =========================================================================
+   Astra Play TV: 10-foot layout for Android TV boxes (Mi TV Box S Gen 3)
+   ========================================================================= */
+/* lighter on the box's graphics chip: no live blur behind panels, no long animations */
+.tv *, .tv *::before, .tv *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.tv .ch-row, .tv .cat-item, .tv .card { transition-duration: .08s !important; }
+.tv #topbar { background: rgba(10, 10, 16, .97); }
+
+/* Live TV: three clear columns sized for a TV screen */
+.tv .live-layout { grid-template-columns: 230px 360px 1fr; }
+.tv .cat-list, .tv .ch-list { scroll-behavior: auto; padding-top: 4px; padding-bottom: 40vh; }
+.tv .cat-item { padding: 11px 14px; font-size: 15px; margin-bottom: 2px; }
+.tv .cat-item:focus { outline: none !important; box-shadow: none; background: var(--accent); color: #fff; }
+.tv .cat-item:focus .cat-count { color: rgba(255, 255, 255, .85); }
+.tv .ch-row { padding: 10px 12px; margin-bottom: 3px; border-radius: 12px; }
+.tv .ch-title { font-size: 15.5px; }
+.tv .ch-num { width: 44px; font-size: 13px; }
+/* the remote cursor: solid, bright and impossible to lose */
+.tv .ch-row:focus { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-light), 0 10px 24px -8px rgba(0, 0, 0, .8); transform: scale(1.03); }
+.tv .ch-row:focus .ch-title, .tv .ch-row:focus .ch-num { color: #fff; }
+.tv .ch-row:focus .ch-epg, .tv .ch-row:focus .epg-now { color: rgba(255, 255, 255, .9); }
+/* the channel that is playing keeps a marker even when the cursor is elsewhere */
+.tv .ch-row.active:not(:focus) { background: rgba(var(--accent-rgb), .22); box-shadow: inset 4px 0 0 var(--accent); }
+.tv .ch-row.active .ch-num::before { content: '▶ '; color: var(--accent-light); }
+.tv .ch-row:focus.active .ch-num::before { color: #fff; }
+.tv .live-ch-head h2 { font-size: 19px; }
+.tv .live-preview { padding: 20px 26px 30px; }
+.tv .li-actions .btn-primary:focus { transform: scale(1.06); }
+.tv .panel-search input:focus { outline: 3px solid var(--accent-light) !important; }
+/* TV plays channels full screen, so the right column becomes a large "now selected" panel */
+.tv .live-player-slot { display: none; }
+.tv .live-info { margin-top: 0; }
+.tv .li-head { flex-wrap: wrap; gap: 14px; }
+.tv .li-logo { width: 96px; height: 64px; }
+.tv .li-text { flex: 1 1 160px; min-width: 0; }
+.tv .li-text h2 { white-space: normal; overflow: visible; font-size: 24px; line-height: 1.2; }
+.tv .li-actions { flex: 1 1 100%; display: flex; gap: 12px; }
+.tv .li-actions .btn-primary { flex: 1; justify-content: center; height: 48px; font-size: 16px; }

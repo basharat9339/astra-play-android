@@ -1,10 +1,13 @@
 'use strict';
-/* Remote-control (D-pad) navigation for Android TV boxes and Fire TV.
-   Arrow keys move focus to the nearest item in that direction; OK (Enter) presses it. */
+/* Remote-control (D-pad) navigation for Android TV boxes (tuned for Xiaomi Mi TV Box S Gen 3).
+   Arrow keys move focus to the nearest item in that direction; OK (Enter) presses it.
+   The cursor is remembered, so after watching a channel (or switching channels in the player)
+   it comes back to the channel that was playing instead of jumping to "All channels". */
 (() => {
   if (!document.documentElement.classList.contains('tv')) return;
 
   const SEL = 'button:not([disabled]), [tabindex="0"], input:not([type="hidden"]):not([hidden]), select, a[href]';
+  let lastFocus = null; // last element the remote was on, inside the app screens
 
   function layer() {
     if (!$('#pin-modal').classList.contains('hidden')) return $('#pin-modal');
@@ -16,6 +19,7 @@
   }
 
   function visible(el) {
+    if (!el || !el.isConnected) return false;
     if (el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return false;
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return false;
@@ -29,15 +33,79 @@
 
   function centre(r) { return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
 
+  function inLive() { return typeof S !== 'undefined' && S.view === 'live' && $('#shell').classList.contains('active') && layer() === $('#shell'); }
+
+  /** Puts focus on an element and keeps it comfortably on screen. */
+  function put(el, centred) {
+    if (!el) return false;
+    el.focus({ preventScroll: true });
+    if (centred) el.scrollIntoView({ block: 'center' });
+    else el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const top = el.getBoundingClientRect().top;
+    if (top < 80 && !el.closest('#topbar') && $('#content').contains(el) && !el.closest('.live-layout')) $('#content').scrollBy({ top: top - 110 });
+    return true;
+  }
+
+  /** The best place for the cursor when nothing useful is focused. */
+  function restore() {
+    const root = layer();
+    if (inLive()) {
+      if (S.liveCurrent && window.focusLiveRow && window.focusLiveRow(S.liveCurrent.id)) return true;
+      const rowEl = $('#live-ch-list .ch-row.active') || $('#live-ch-list .ch-row');
+      if (rowEl) return put(rowEl, true);
+    }
+    if (lastFocus && visible(lastFocus) && root.contains(lastFocus)) return put(lastFocus, false);
+    const list = candidates(root);
+    if (!list.length) return false;
+    return put(list.find((e) => e.matches('.btn-primary, .card, .ch-row, .nav-btn.active')) || list[0], false);
+  }
+
+  /* ---------- Live TV: fixed, predictable paths for the remote ---------- */
+  const rows = () => $$('#live-ch-list .ch-row');
+  function liveKey(dir, t, page) {
+    if (!inLive()) return false;
+    if (t.matches('.ch-row')) {
+      if (dir === 'left') { const c = $('#live-cat-list .cat-item.active') || $('#live-cat-list .cat-item'); return put(c, false); }
+      if (dir === 'right') { const w = $('#live-info .li-actions .btn-primary'); return w ? put(w, false) : true; }
+      let list = rows();
+      let i = list.indexOf(t);
+      const step = (dir === 'down' ? 1 : -1) * (page ? 8 : 1);
+      let j = i + step;
+      if (j >= list.length && S.liveMore) { S.liveMore(); list = rows(); }
+      j = Math.max(0, Math.min(list.length - 1, j));
+      if (j === i) {
+        if (dir === 'up') { const f = $('#live-ch-filter'); return put(f, false); } // top of the list: search box
+        return true; // bottom: stay
+      }
+      return put(list[j], true);
+    }
+    if (t.matches('#live-cat-list .cat-item')) {
+      if (dir === 'right') {
+        const cur = S.liveCurrent && $(`#live-ch-list .ch-row[data-id="${CSS.escape(S.liveCurrent.id)}"]`);
+        return put(cur || $('#live-ch-list .ch-row'), true) || true;
+      }
+      if (dir === 'left') return true;
+      const list = $$('#live-cat-list .cat-item');
+      const i = list.indexOf(t);
+      const j = i + (dir === 'down' ? 1 : -1) * (page ? 8 : 1);
+      if (j < 0) return put($('#live-cat-filter'), false);
+      return put(list[Math.min(list.length - 1, j)], false);
+    }
+    if (t.closest('#live-info') && dir === 'left') {
+      const cur = S.liveCurrent && $(`#live-ch-list .ch-row[data-id="${CSS.escape(S.liveCurrent.id)}"]`);
+      if (cur) return put(cur, true);
+    }
+    if (t.matches('#live-ch-filter') && dir === 'down') { const r = $('#live-ch-list .ch-row'); if (r) return put(r, true); }
+    if (t.matches('#live-cat-filter') && dir === 'down') { const c = $('#live-cat-list .cat-item'); if (c) return put(c, false); }
+    return false;
+  }
+
   function move(dir) {
     const root = layer();
     const list = candidates(root);
     if (!list.length) return false;
     const cur = document.activeElement;
-    if (!cur || cur === document.body || !root.contains(cur) || !visible(cur)) {
-      (list.find((e) => e.matches('.nav-btn.active, .btn-primary, .card, .ch-row')) || list[0]).focus();
-      return true;
-    }
+    if (!cur || cur === document.body || !root.contains(cur) || !visible(cur)) return restore();
     const a = cur.getBoundingClientRect();
     const ca = centre(a);
     let best = null;
@@ -56,32 +124,49 @@
       if (score < bestScore) { bestScore = score; best = el; }
     }
     if (!best) return false;
-    best.focus({ preventScroll: true });
-    best.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
-    // keep focused rows of cards clear of the fixed top bar
-    const top = best.getBoundingClientRect().top;
-    if (top < 80 && !best.closest('#topbar') && $('#content').contains(best)) $('#content').scrollBy({ top: top - 110, behavior: 'smooth' });
-    return true;
+    return put(best, false);
   }
 
   document.addEventListener('keydown', (e) => {
-    const dirs = { ArrowDown: 'down', ArrowUp: 'up', ArrowLeft: 'left', ArrowRight: 'right' };
+    const dirs = { ArrowDown: 'down', ArrowUp: 'up', ArrowLeft: 'left', ArrowRight: 'right', PageDown: 'down', PageUp: 'up', ChannelDown: 'down', ChannelUp: 'up' };
     const dir = dirs[e.key];
     if (!dir) return;
+    const page = e.key.startsWith('Page') || e.key.startsWith('Channel');
     const t = e.target;
     // inside the full-screen player only the control buttons use this (the player handles its own keys)
     if (typeof player !== 'undefined' && player.mode === 'full' && (t === player.root || !player.root.contains(t))) return;
     if (t && t.matches && t.matches('input[type="text"], input[type="password"], input:not([type]), textarea') && (dir === 'left' || dir === 'right')) return;
     if (t && t.matches && t.matches('select') && (dir === 'up' || dir === 'down')) return;
+    const ae = document.activeElement;
+    if (ae && ae !== document.body && ae.matches && liveKey(dir, ae, page)) { e.preventDefault(); e.stopPropagation(); return; }
     if (move(dir)) e.preventDefault();
   }, true);
 
-  // focus something sensible whenever a screen opens
+  // remember where the cursor is
+  document.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (t && t !== document.body && $('#shell').contains(t)) lastFocus = t;
+  });
+
+  // focus something sensible whenever a screen opens or the focused item disappears
   const firstFocus = debounce(() => {
     const ae = document.activeElement;
     if (ae && ae !== document.body && layer().contains(ae) && visible(ae)) return;
-    move('down');
-  }, 350);
-  new MutationObserver(firstFocus).observe(document.body, { attributes: true, subtree: true, attributeFilter: ['class'] });
+    restore();
+  }, 300);
+  new MutationObserver(firstFocus).observe(document.body, { attributes: true, childList: true, subtree: true, attributeFilter: ['class'] });
   document.addEventListener('DOMContentLoaded', firstFocus);
+
+  // called by the Android app when it comes back from the video player or from the home screen
+  window.astraResume = () => {
+    const again = () => {
+      const ae = document.activeElement;
+      if (inLive() && S.liveCurrent) { window.focusLiveRow(S.liveCurrent.id); return; }
+      if (!ae || ae === document.body || !layer().contains(ae) || !visible(ae)) restore();
+    };
+    again();
+    setTimeout(again, 120);
+    setTimeout(again, 400);
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) window.astraResume(); });
 })();

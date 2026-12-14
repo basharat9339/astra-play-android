@@ -1,12 +1,18 @@
-# Astra Play for Android (private build project)
+# Astra Play TV (private build project)
 
 Developed by **Basharat Ahmad Hassan**.
 
-This private repository builds the Astra Play Android app (APK) automatically on GitHub.
-Every time you upload or change files, GitHub builds a new APK (about 5 minutes) and puts it under **Releases**.
+The TV-box edition of Astra Play, tuned for the **Xiaomi Mi TV Box S Gen 3** (also works on other Android TV / Google TV boxes and Fire TV).
+The phone app stays in the separate `astra-play-android` repository.
 
-- Works on Android 5.0 and newer: phones, tablets, Android TV boxes and Fire TV.
-- `app/src/main/assets/web/`: the app's screens (same as the Windows app).
-- `app/src/main/java/`: the Android part (built-in player support, proxy, TV remote, full screen).
-- `app/astra-release.keystore`: the signing key. **Keep this repository private** and keep a backup of this file:
-  every future update must be signed with the same key, or phones will refuse to update the app.
+Every time you upload or change files, GitHub builds a new APK (about 5 minutes) and puts it under **Releases** as `Astra-Play-TV-1.4.0.apk`.
+
+## What is different from the phone app
+- Installs as a separate app, **Astra Play TV** (`com.basharat.astraplay.tv`), so it can sit next to the phone version.
+- Remote-control fix: after watching or switching channels in the player, the cursor comes back to the channel you were on, instead of jumping to "All channels".
+- Live TV remote paths: Up/Down move through channels, Left goes to categories, Right goes to Watch, CH+/CH- or Page Up/Down jump 8 channels.
+- Big, bright cursor and a "now playing" marker in the channel list; larger "selected channel" panel.
+- Lighter graphics for the TV box (no live blur effects).
+
+## Keep safe
+`app/astra-release.keystore` is the signing key. **Keep this repository private** and keep a backup of this file.
