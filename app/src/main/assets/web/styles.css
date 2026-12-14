@@ -876,3 +876,12 @@ body.modal-open #content { overflow: hidden; }
 .tv .ch-logo-sm img.loaded { opacity: 1; }
 .tv.tv-fast .ch-logo-sm img { transition: none; }
 .tv .ch-logo-sm:has(img.loaded) > span { visibility: hidden; }
+
+/* TV: light focus effects everywhere (search, movies, series, home rows), nothing heavy to repaint */
+.tv .card { transition: transform .16s ease, box-shadow .16s ease !important; scroll-snap-align: none; }
+.tv .card:focus { box-shadow: 0 0 0 3px var(--accent-light), 0 10px 22px -10px rgba(0, 0, 0, .9); }
+.tv .row-track, .tv .grid { scroll-snap-type: none !important; scroll-behavior: auto !important; }
+.tv .chips { scroll-behavior: auto; }
+/* while a button is held down: no animation at all, the cursor jumps cleanly from item to item */
+.tv.tv-fast .card, .tv.tv-fast .card *, .tv.tv-fast .chip, .tv.tv-fast .ep-row, .tv.tv-fast .cat-item, .tv.tv-fast .btn { transition: none !important; animation: none !important; }
+.tv.tv-fast .card img { transition: none !important; }

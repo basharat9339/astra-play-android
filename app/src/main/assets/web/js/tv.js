@@ -9,7 +9,7 @@
   const SEL = 'button:not([disabled]), [tabindex="0"], input:not([type="hidden"]):not([hidden]), select, a[href]';
   let lastFocus = null; // last element the remote was on, inside the app screens
   let quick = false;     // remote key held down: jump instantly instead of gliding
-  let lastStep = 0, fastOn = false, fastOff = 0;
+  let frameBusy = false, fastOn = false, fastOff = 0;
   function endFast() {
     fastOn = false;
     window.tvFast = false;
@@ -95,8 +95,10 @@
     if (el.closest('.ch-list')) { if (centred) el.scrollIntoView({ block: 'center' }); else keepInBand(el, quick); return true; }
     if (centred && !el.closest('.cat-list')) el.scrollIntoView({ block: 'center', behavior });
     else el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior });
-    const top = el.getBoundingClientRect().top;
-    if (top < 80 && !el.closest('#topbar') && $('#content').contains(el) && !el.closest('.live-layout')) $('#content').scrollBy({ top: top - 110 });
+    if (!el.closest('#topbar') && !el.closest('.live-layout') && $('#content').contains(el)) {
+      const top = el.getBoundingClientRect().top;
+      if (top < 80) $('#content').scrollBy({ top: top - 110, behavior: quick ? 'auto' : 'smooth' });
+    }
     return true;
   }
 
@@ -221,19 +223,52 @@
     return $('#login-btn');
   }
 
+  /** Shortcuts for grids, poster rows and simple lists: the next item is found directly, no page measuring. */
+  function quickNext(cur, dir) {
+    const g = cur.parentElement;
+    if (!g) return null;
+    const vertical = dir === 'up' || dir === 'down';
+    if (g.classList.contains('grid') && cur.classList.contains('card')) {
+      const kids = g.children;
+      const idx = Array.prototype.indexOf.call(kids, cur);
+      if (!vertical) {
+        const sib = dir === 'right' ? cur.nextElementSibling : cur.previousElementSibling;
+        return sib && sib.offsetTop === cur.offsetTop ? sib : null;
+      }
+      const top0 = kids[0].offsetTop;
+      let cols = 1;
+      while (cols < kids.length && kids[cols].offsetTop === top0) cols++;
+      let j = idx + (dir === 'down' ? cols : -cols);
+      if (dir === 'down' && j >= kids.length && Math.floor(idx / cols) < Math.floor((kids.length - 1) / cols)) j = kids.length - 1;
+      return j >= 0 && j < kids.length ? kids[j] : null; // leaving the grid: normal search
+    }
+    if (g.classList.contains('row-track') && !vertical) {
+      return dir === 'right' ? cur.nextElementSibling : cur.previousElementSibling;
+    }
+    if (vertical && cur.matches('.ep-row, .cat-item')) {
+      let sib = dir === 'down' ? cur.nextElementSibling : cur.previousElementSibling;
+      while (sib && !sib.matches('.ep-row, .cat-item')) sib = dir === 'down' ? sib.nextElementSibling : sib.previousElementSibling;
+      return sib;
+    }
+    return null;
+  }
+
+  /** Nearest item in a direction. Reads only box positions (fast); checks visibility only for the winner. */
   function move(dir) {
     const root = layer();
-    const list = candidates(root);
-    if (!list.length) return false;
     const cur = document.activeElement;
     if (!cur || cur === document.body || !root.contains(cur) || !visible(cur)) return restore();
+    const q = quickNext(cur, dir);
+    if (q && q.matches(SEL) && !q.closest('.hidden')) return put(q, false);
     const a = cur.getBoundingClientRect();
     const ca = centre(a);
-    let best = null;
-    let bestScore = Infinity;
-    for (const el of list) {
+    const found = [];
+    const all = root.querySelectorAll(SEL);
+    for (let n = 0; n < all.length; n++) {
+      const el = all[n];
       if (el === cur) continue;
       const b = el.getBoundingClientRect();
+      if (b.width < 2 || b.height < 2) continue; // hidden (display: none) costs nothing to skip
       const cb = centre(b);
       let main, side;
       if (dir === 'down') { if (b.top < a.bottom - 6 && cb.y <= ca.y + 4) continue; main = cb.y - ca.y; side = Math.max(0, Math.abs(cb.x - ca.x) - (a.width + b.width) / 4); }
@@ -241,11 +276,16 @@
       else if (dir === 'right') { if (b.left < a.right - 6 && cb.x <= ca.x + 4) continue; main = cb.x - ca.x; side = Math.abs(cb.y - ca.y); }
       else { if (b.right > a.left + 6 && cb.x >= ca.x - 4) continue; main = ca.x - cb.x; side = Math.abs(cb.y - ca.y); }
       if (main <= 0) continue;
-      const score = main + side * 3;
-      if (score < bestScore) { bestScore = score; best = el; }
+      found.push([main + side * 3, el]);
     }
-    if (!best) return false;
-    return put(best, false);
+    if (!found.length) return false;
+    found.sort((x, y) => x[0] - y[0]);
+    for (let n = 0; n < found.length && n < 12; n++) {
+      const el = found[n][1];
+      if (el.closest('.hidden, [inert]') || !visible(el)) continue;
+      return put(el, false);
+    }
+    return false;
   }
 
   document.addEventListener('keydown', (e) => {
@@ -254,6 +294,11 @@
     if (!dir) return;
     const page = e.key.startsWith('Page') || e.key.startsWith('Channel');
     quick = e.repeat;
+    if (quick && !(document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('ch-row'))) {
+      if (frameBusy) { e.preventDefault(); e.stopPropagation(); return; }
+      frameBusy = true;
+      requestAnimationFrame(() => requestAnimationFrame(() => { frameBusy = false; }));
+    }
     if (quick) {
       // held down: at most one step per frame, everything else waits until the button is released
       if (!fastOn) { fastOn = true; document.documentElement.classList.add('tv-fast'); window.tvFast = true; }
