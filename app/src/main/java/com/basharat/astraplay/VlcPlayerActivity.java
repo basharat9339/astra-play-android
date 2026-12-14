@@ -21,7 +21,6 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -64,7 +63,8 @@ public class VlcPlayerActivity extends Activity {
     private LinearLayout top, bottom;
     private TextView titleView, subView, timeView, loadText;
     private ProgressBar spinner;
-    private SeekBar seek;
+    private SeekLine seek;
+    private TextView remainView;
     private Button playBtn, nextBtn, prevBtn, audioBtn, subsBtn, aspectBtn;
     private String aspectNow = "contain";
     private boolean controlsShown = true;
@@ -77,11 +77,8 @@ public class VlcPlayerActivity extends Activity {
                 long t = mp.getTime();
                 if (len > 0) lastDur = len;
                 if (t >= 0 && started) lastPos = t;
-                if (!userSeeking && lastDur > 0) {
-                    seek.setMax((int) (lastDur / 1000));
-                    seek.setProgress((int) (lastPos / 1000));
-                }
-                timeView.setText(fmt(lastPos) + " / " + (lastDur > 0 ? fmt(lastDur) : "--:--"));
+                if (!seek.isScrubbing()) seek.setProgress(lastPos, lastDur);
+                updateTimes();
                 playBtn.setText(mp.isPlaying() ? "❚❚" : "▶");
             }
             handler.postDelayed(this, 500);
@@ -384,28 +381,22 @@ public class VlcPlayerActivity extends Activity {
 
         LinearLayout seekRow = new LinearLayout(this);
         seekRow.setGravity(Gravity.CENTER_VERTICAL);
-        seek = new SeekBar(this);
-        seek.setFocusable(true);
-        seek.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF8B5CF6));
-        seek.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x55FFFFFF));
-        seek.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-        seek.setOnFocusChangeListener((v, has) -> {
-            seek.setThumbTintList(android.content.res.ColorStateList.valueOf(has ? 0xFFA78BFA : Color.WHITE));
-            seek.setProgressTintList(android.content.res.ColorStateList.valueOf(has ? 0xFFA78BFA : 0xFF8B5CF6));
-            v.animate().scaleY(has ? 1.6f : 1f).setDuration(200).setInterpolator(easeOut).start();
-        });
+        seek = new SeekLine(this);
         timeView = new TextView(this);
         timeView.setTextColor(Color.WHITE);
         timeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        timeView.setPadding(dp(10), 0, 0, 0);
-        seekRow.addView(seek, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        timeView.setTypeface(Typeface.DEFAULT_BOLD);
+        timeView.setPadding(0, dp(22), dp(4), 0);
+        remainView = new TextView(this);
+        remainView.setTextColor(0xFFC8C8D6);
+        remainView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        remainView.setPadding(dp(4), dp(22), 0, 0);
         seekRow.addView(timeView);
-        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
-                if (fromUser) { timeView.setText(fmt(p * 1000L) + " / " + fmt(lastDur)); scheduleHide(); }
-            }
-            @Override public void onStartTrackingTouch(SeekBar s) { userSeeking = true; handler.removeCallbacks(hideControls); }
-            @Override public void onStopTrackingTouch(SeekBar s) { userSeeking = false; seekTo(s.getProgress() * 1000L); scheduleHide(); }
+        seekRow.addView(seek, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        seekRow.addView(remainView);
+        seek.setListener(new SeekLine.Listener() {
+            @Override public void onSeek(long ms) { seekTo(ms); updateTimes(); scheduleHide(); }
+            @Override public void onScrub() { updateTimes(); scheduleHide(); }
         });
 
         LinearLayout row = new LinearLayout(this);
@@ -461,6 +452,13 @@ public class VlcPlayerActivity extends Activity {
 
         setContentView(root);
         playBtn.requestFocus();
+    }
+
+    /** Netflix style: time played on the left, time left on the right (shows the chosen point while choosing). */
+    private void updateTimes() {
+        long at = seek.isScrubbing() ? seek.scrubTime() : lastPos;
+        timeView.setText(fmt(at));
+        remainView.setText(lastDur > 0 ? "-" + fmt(Math.max(0, lastDur - at)) : "--:--");
     }
 
     private void showTitle() {
@@ -537,8 +535,13 @@ public class VlcPlayerActivity extends Activity {
             if (live && !controlsShown && k == KeyEvent.KEYCODE_DPAD_DOWN) { zap(1); return true; }
             if (live && !controlsShown && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)) { showControls(true); return true; }
             if (!controlsShown) {
-                if (k == KeyEvent.KEYCODE_DPAD_LEFT) { seekTo(lastPos - 10000); showControls(true); return true; }
-                if (k == KeyEvent.KEYCODE_DPAD_RIGHT) { seekTo(lastPos + 10000); showControls(true); return true; }
+                if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    // like Netflix: the bar appears with the cursor on it, and starts moving the preview point
+                    showControls(true);
+                    seek.requestFocus();
+                    seek.step(k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1, event.getRepeatCount());
+                    return true;
+                }
                 if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
                     showControls(true);
                     return true;
@@ -546,7 +549,11 @@ public class VlcPlayerActivity extends Activity {
             } else {
                 scheduleHide();
                 if (seek.hasFocus() && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)) {
-                    seekTo(lastPos + (k == KeyEvent.KEYCODE_DPAD_RIGHT ? 30000 : -30000));
+                    seek.step(k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1, event.getRepeatCount());
+                    return true;
+                }
+                if (seek.hasFocus() && seek.isScrubbing() && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER)) {
+                    seek.commitScrub();
                     return true;
                 }
             }
