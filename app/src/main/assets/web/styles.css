@@ -783,7 +783,7 @@ body.modal-open #content { overflow: hidden; }
    ========================================================================= */
 /* lighter on the box's graphics chip: no live blur behind panels, no long animations */
 .tv *, .tv *::before, .tv *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-.tv .ch-row, .tv .cat-item { transition: background-color .18s ease, box-shadow .18s ease, transform .18s ease, color .18s ease !important; will-change: transform; }
+.tv .ch-row, .tv .cat-item { transition: background-color .14s ease, color .14s ease !important; }
 .tv .card { transition-duration: .15s !important; }
 .tv input[readonly] { caret-color: transparent; cursor: default; }
 .tv #topbar { background: rgba(10, 10, 16, .97); }
@@ -798,7 +798,7 @@ body.modal-open #content { overflow: hidden; }
 .tv .ch-title { font-size: 15.5px; }
 .tv .ch-num { width: 44px; font-size: 13px; }
 /* the remote cursor: solid, bright and impossible to lose */
-.tv .ch-row:focus { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-light), 0 10px 24px -8px rgba(0, 0, 0, .8); transform: scale(1.03); }
+.tv .ch-row:focus { background: var(--accent); box-shadow: inset 0 0 0 2px var(--accent-light); }
 .tv .ch-row:focus .ch-title, .tv .ch-row:focus .ch-num { color: #fff; }
 .tv .ch-row:focus .ch-epg, .tv .ch-row:focus .epg-now { color: rgba(255, 255, 255, .9); }
 /* the channel that is playing keeps a marker even when the cursor is elsewhere */
@@ -864,3 +864,10 @@ body.modal-open #content { overflow: hidden; }
 .tv #login .profile-card { transition: transform .25s ease, background-color .25s ease, border-color .25s ease; }
 .tv #login .profile-card:focus { outline: none !important; transform: scale(1.02); }
 .tv #login .login-wrap { padding-bottom: 22px; }
+
+/* TV: fast, steady scrolling through long channel lists */
+.tv .ch-list, .tv .cat-list { scroll-padding-block: 28%; overscroll-behavior: contain; }
+.tv .ch-row { contain: layout paint style; content-visibility: auto; contain-intrinsic-size: auto 56px; }
+.tv .cat-item { contain: layout paint style; }
+/* while a button is held down: no animations at all, nothing to blink */
+.tv.tv-fast .ch-row, .tv.tv-fast .cat-item, .tv.tv-fast .ch-row * { transition: none !important; animation: none !important; }

@@ -5,7 +5,7 @@ Developed by **Basharat Ahmad Hassan**.
 The TV-box edition of Astra Play, tuned for the **Xiaomi Mi TV Box S Gen 3** (also works on other Android TV / Google TV boxes and Fire TV).
 The phone app stays in the separate `astra-play-android` repository.
 
-Every time you upload or change files, GitHub builds a new APK (about 5 minutes) and puts it under **Releases** as `Astra-Play-TV-1.4.3.apk`.
+Every time you upload or change files, GitHub builds a new APK (about 5 minutes) and puts it under **Releases** as `Astra-Play-TV-1.4.4.apk`.
 
 ## What is different from the phone app
 - Installs as a separate app, **Astra Play TV** (`com.basharat.astraplay.tv`), so it can sit next to the phone version.

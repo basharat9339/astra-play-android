@@ -1547,7 +1547,10 @@ function liveRow(c, i) {
   return r;
 }
 
+let epgWait = 0;
 function pumpEpg() {
+  // TV: while the remote button is held down, rows fly past: only fetch guides for rows that stay on screen
+  if (window.tvFast) { if (!epgWait) epgWait = setTimeout(() => { epgWait = 0; pumpEpg(); }, 300); return; }
   while (epgBusy < (loadRunning ? 1 : 4) && epgQueue.length) {
     const rowEl = epgQueue.shift();
     if (!rowEl.isConnected) continue;
@@ -1562,6 +1565,14 @@ function pumpEpg() {
     }).catch(() => {}).finally(() => { epgBusy--; pumpEpg(); });
   }
 }
+
+function isOnScreen(r) {
+  const box = r.closest('.ch-list');
+  if (!box) return true;
+  const a = r.getBoundingClientRect(), b = box.getBoundingClientRect();
+  return a.bottom > b.top - 200 && a.top < b.bottom + 200;
+}
+window.astraFastDone = () => { epgQueue = []; $$('#live-ch-list .ch-row').filter(isOnScreen).forEach((r) => { if (!$('.epg-now', r)) epgQueue.push(r); }); pumpEpg(); };
 
 function highlightLive(id, scroll = true) {
   $$('#live-ch-list .ch-row').forEach((r) => r.classList.toggle('active', r.dataset.id === id));

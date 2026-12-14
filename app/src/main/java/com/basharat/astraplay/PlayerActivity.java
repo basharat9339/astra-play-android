@@ -480,55 +480,77 @@ public class PlayerActivity extends Activity {
     private void buildOsd(FrameLayout root) {
         osd = new LinearLayout(this);
         osd.setOrientation(LinearLayout.VERTICAL);
-        osd.setPadding(dp(16), dp(12), dp(16), dp(12));
+        osd.setPadding(dp(14), dp(8), dp(14), dp(8));
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xEE161622, 0xEE0B0B12});
-        bg.setCornerRadius(dp(14));
+        bg.setCornerRadius(dp(12));
         bg.setStroke(dp(1), 0x33FFFFFF);
         osd.setBackground(bg);
         osd.setElevation(dp(10));
 
-        // row 1: number, name + category, clock, LIVE
+        // row 1: number, name + category, remote hint, clock, LIVE
         LinearLayout r1 = hrow();
-        osdNum = text(18, Color.WHITE, true);
+        osdNum = text(15, Color.WHITE, true);
         osdNum.setGravity(Gravity.CENTER);
         GradientDrawable nb = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{ACCENT, ACCENT_2});
-        nb.setCornerRadius(dp(10));
+        nb.setCornerRadius(dp(8));
         osdNum.setBackground(nb);
-        osdNum.setMinWidth(dp(52));
-        osdNum.setPadding(dp(8), 0, dp(8), 0);
-        r1.addView(osdNum, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
-        LinearLayout names = new LinearLayout(this);
-        names.setOrientation(LinearLayout.VERTICAL);
-        names.setPadding(dp(12), 0, dp(10), 0);
-        osdName = text(17, Color.WHITE, true);
+        osdNum.setMinWidth(dp(44));
+        osdNum.setPadding(dp(7), 0, dp(7), 0);
+        r1.addView(osdNum, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)));
+        osdName = text(15.5f, Color.WHITE, true);
+        LinearLayout.LayoutParams nm = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nm.leftMargin = dp(10);
+        r1.addView(osdName, nm);
         osdCat = text(11.5f, 0xFFA8A8BC, false);
-        osdCat.setPadding(0, dp(4), 0, 0);
-        names.addView(osdName);
-        names.addView(osdCat);
-        r1.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        osdClock = text(17, Color.WHITE, true);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        cp.leftMargin = dp(10);
+        r1.addView(osdCat, cp);
+        osdHint = text(10.5f, 0xFF8C8CA2, false);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hp.rightMargin = dp(14);
+        r1.addView(osdHint, hp);
+        osdClock = text(15.5f, Color.WHITE, true);
         r1.addView(osdClock);
-        TextView liveTag = text(10, Color.WHITE, true);
+        TextView liveTag = text(9.5f, Color.WHITE, true);
         liveTag.setText("● LIVE");
         liveTag.setBackground(round(0xE6EF4444, 5));
         liveTag.setPadding(dp(6), dp(3), dp(6), dp(3));
         LinearLayout.LayoutParams ltp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ltp.leftMargin = dp(10);
+        ltp.leftMargin = dp(8);
         r1.addView(liveTag, ltp);
         osd.addView(r1);
 
-        // row 2: now playing + progress
+        // row 2: NOW and NEXT side by side
         LinearLayout r2 = hrow();
+        LinearLayout now = hrow();
         osdNowTag = tag("NOW", ACCENT);
-        osdNow = text(14, Color.WHITE, true);
-        osdNowTime = text(11.5f, 0xFFC8C8D6, false);
-        r2.addView(osdNowTag);
+        osdNow = text(13, Color.WHITE, true);
+        osdNowTime = text(11, 0xFFC8C8D6, false);
+        now.addView(osdNowTag);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        np.leftMargin = dp(8);
-        r2.addView(osdNow, np);
-        r2.addView(osdNowTime);
+        np.leftMargin = dp(7);
+        np.rightMargin = dp(8);
+        now.addView(osdNow, np);
+        now.addView(osdNowTime);
+        r2.addView(now, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f));
+        View sep = new View(this);
+        sep.setBackgroundColor(0x26FFFFFF);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(1), dp(14));
+        sp.leftMargin = dp(12);
+        sp.rightMargin = dp(12);
+        r2.addView(sep, sp);
+        LinearLayout next = hrow();
+        next.addView(tag("NEXT", 0xFF3F3F55));
+        osdNext = text(12, 0xFFC8C8D6, false);
+        osdNextTime = text(11, 0xFF9090A8, false);
+        LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        xp.leftMargin = dp(7);
+        xp.rightMargin = dp(8);
+        next.addView(osdNext, xp);
+        next.addView(osdNextTime);
+        r2.addView(next, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams r2p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        r2p.topMargin = dp(10);
+        r2p.topMargin = dp(7);
         osd.addView(r2, r2p);
 
         LinearLayout track = hrow();
@@ -541,46 +563,30 @@ public class PlayerActivity extends Activity {
         track.addView(osdProgFill, new LinearLayout.LayoutParams(0, dp(3), 0f));
         track.addView(osdProgRest, new LinearLayout.LayoutParams(0, dp(3), 1f));
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
-        tp.topMargin = dp(7);
-        tp.bottomMargin = dp(7);
+        tp.topMargin = dp(6);
+        tp.bottomMargin = dp(6);
         osd.addView(track, tp);
 
-        // row 3: next
-        LinearLayout r3 = hrow();
-        r3.addView(tag("NEXT", 0xFF3F3F55));
-        osdNext = text(12.5f, 0xFFC8C8D6, false);
-        osdNextTime = text(11.5f, 0xFF9090A8, false);
-        LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        xp.leftMargin = dp(8);
-        r3.addView(osdNext, xp);
-        r3.addView(osdNextTime);
-        osd.addView(r3);
-
-        // row 4: picture details, then the Audio / Subtitles buttons
+        // row 3: picture details, then the Audio / Subtitles buttons
         LinearLayout r4 = hrow();
         osdBadges = hrow();
         r4.addView(osdBadges, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        osdAudio = text(12, Color.WHITE, true);
-        osdSubs = text(12, Color.WHITE, true);
+        osdAudio = text(11.5f, Color.WHITE, true);
+        osdSubs = text(11.5f, Color.WHITE, true);
         for (TextView b : new TextView[]{osdAudio, osdSubs}) {
-            b.setPadding(dp(10), dp(6), dp(10), dp(6));
-            b.setMaxWidth(dp(200));
+            b.setPadding(dp(9), dp(4), dp(9), dp(4));
+            b.setMaxWidth(dp(230));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             p.leftMargin = dp(8);
             r4.addView(b, p);
         }
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bp.topMargin = dp(10);
-        osd.addView(r4, bp);
+        osd.addView(r4);
 
-        osdHint = text(10.5f, 0xFF8C8CA2, false);
-        osdHint.setGravity(Gravity.END);
-        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hp.topMargin = dp(6);
-        osd.addView(osdHint, hp);
-
-        FrameLayout.LayoutParams op = new FrameLayout.LayoutParams(dp(640), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        op.bottomMargin = dp(22);
+        // nearly the full width of the screen, slim in height
+        FrameLayout.LayoutParams op = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        op.leftMargin = dp(36);
+        op.rightMargin = dp(36);
+        op.bottomMargin = dp(18);
         osd.setVisibility(View.GONE);
         osd.setAlpha(0f);
         root.addView(osd, op);
@@ -619,7 +625,7 @@ public class PlayerActivity extends Activity {
             bs[i].setScaleX(on ? 1.06f : 1f);
             bs[i].setScaleY(on ? 1.06f : 1f);
         }
-        osdHint.setText(osdSel >= 0 ? "◀ ▶  Choose     OK  Change     BACK  Close" : "▲ ▼  Channels     ◀ ▶ / OK  Audio & subtitles");
+        osdHint.setText(osdSel >= 0 ? "◀ ▶ Choose   OK Change   BACK Close" : "▲▼ Channels   ◀▶ Audio & subtitles");
     }
 
     /* ---- audio and subtitle tracks ---- */

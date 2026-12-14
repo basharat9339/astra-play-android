@@ -9,6 +9,14 @@
   const SEL = 'button:not([disabled]), [tabindex="0"], input:not([type="hidden"]):not([hidden]), select, a[href]';
   let lastFocus = null; // last element the remote was on, inside the app screens
   let quick = false;     // remote key held down: jump instantly instead of gliding
+  let lastStep = 0, fastOn = false, fastOff = 0;
+  function endFast() {
+    fastOn = false;
+    window.tvFast = false;
+    document.documentElement.classList.remove('tv-fast');
+    if (window.astraFastDone) window.astraFastDone();
+  }
+  document.addEventListener('keyup', () => { if (fastOn) { clearTimeout(fastOff); fastOff = setTimeout(endFast, 120); } }, true);
 
   /* ---------- Text boxes: the keyboard opens only when OK is pressed, not when the cursor passes ---------- */
   const TEXT = 'input[type="text"], input[type="password"], input[type="search"], input:not([type]), textarea';
@@ -83,7 +91,8 @@
     if (!el) return false;
     el.focus({ preventScroll: true });
     const behavior = quick ? 'auto' : 'smooth';
-    if (centred) el.scrollIntoView({ block: 'center', behavior });
+    // lists keep the cursor inside the middle band (scroll-padding) and only scroll when it reaches the edge
+    if (centred && !el.closest('.ch-list, .cat-list')) el.scrollIntoView({ block: 'center', behavior });
     else el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior });
     const top = el.getBoundingClientRect().top;
     if (top < 80 && !el.closest('#topbar') && $('#content').contains(el) && !el.closest('.live-layout')) $('#content').scrollBy({ top: top - 110 });
@@ -210,6 +219,15 @@
     if (!dir) return;
     const page = e.key.startsWith('Page') || e.key.startsWith('Channel');
     quick = e.repeat;
+    if (quick) {
+      // held down: at most one step per frame, everything else waits until the button is released
+      const now = performance.now();
+      if (now - lastStep < 42) { e.preventDefault(); e.stopPropagation(); return; }
+      lastStep = now;
+      if (!fastOn) { fastOn = true; document.documentElement.classList.add('tv-fast'); window.tvFast = true; }
+      clearTimeout(fastOff);
+      fastOff = setTimeout(endFast, 260);
+    }
     const t = e.target;
     // while typing, Up/Down leave the box (and close the keyboard)
     let from = null;
@@ -231,6 +249,7 @@
 
   // focus something sensible whenever a screen opens or the focused item disappears
   const firstFocus = debounce(() => {
+    if (fastOn) return;
     const ae = document.activeElement;
     if (ae && ae !== document.body && layer().contains(ae) && visible(ae)) return;
     restore();
