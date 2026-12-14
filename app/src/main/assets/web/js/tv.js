@@ -37,6 +37,20 @@
   // lock any box that already exists or appears later
   const lockAll = () => $$(TEXT).forEach((el) => { if (!el.dataset.editing) el.readOnly = true; });
   document.addEventListener('DOMContentLoaded', lockAll);
+  document.addEventListener('DOMContentLoaded', () => {
+    $$('label.check').forEach((l) => {
+      const box = $('input[type="checkbox"]', l);
+      if (!box) return;
+      l.tabIndex = 0;
+      if (box.id === 'f-remember') l.id = 'f-remember-label';
+      l.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        box.checked = !box.checked;
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    });
+  });
 
   function layer() {
     if (!$('#pin-modal').classList.contains('hidden')) return $('#pin-modal');
@@ -79,6 +93,7 @@
   /** The best place for the cursor when nothing useful is focused. */
   function restore() {
     const root = layer();
+    if (root === $('#login')) { const s = loginStart(); if (s && visible(s)) return put(s, false); }
     if (inLive()) {
       if (S.liveCurrent && window.focusLiveRow && window.focusLiveRow(S.liveCurrent.id)) return true;
       const rowEl = $('#live-ch-list .ch-row.active') || $('#live-ch-list .ch-row');
@@ -130,6 +145,38 @@
     return false;
   }
 
+  /* ---------- Sign-in page: a simple top-to-bottom order ---------- */
+  function loginOrder() {
+    const f = ['#f-name', '#f-server', '#f-user', '#f-pass', '#f-remember-label', '#login-btn'].map((q) => $(q)).filter((e) => e && visible(e));
+    const profiles = $$('#profile-list .profile-card, #profile-list [tabindex="0"], #profile-list button').filter(visible);
+    return profiles.concat(f);
+  }
+  function loginKey(dir, t) {
+    if (!$('#login').classList.contains('active') || layer() !== $('#login')) return false;
+    if (t.matches('#pw-toggle')) { if (dir === 'left') return put($('#f-pass'), false); return true; }
+    if (t.matches('#f-user') && dir === 'right') return put($('#f-pass'), false);
+    if (t.matches('#f-pass') && dir === 'left') return put($('#f-user'), false);
+    if (t.matches('#f-pass') && dir === 'right') return put($('#pw-toggle'), false);
+    if (dir !== 'up' && dir !== 'down') return !!t.closest('#login-form'); // single boxes: Left/Right stay put
+    const order = loginOrder();
+    let i = order.indexOf(t.matches('#pw-toggle') ? $('#f-pass') : t);
+    if (i < 0) return false;
+    if (t.matches('#f-pass') || t.matches('#f-user')) {
+      // both boxes sit on one row: Up/Down leave the row
+      const iu = order.indexOf($('#f-user')), ip = order.indexOf($('#f-pass'));
+      i = dir === 'down' ? Math.max(iu, ip) : Math.min(iu, ip);
+    }
+    const j = Math.max(0, Math.min(order.length - 1, i + (dir === 'down' ? 1 : -1)));
+    return put(order[j], false) || true;
+  }
+  function loginStart() {
+    const p = $$('#profile-list .profile-card').find(visible);
+    if (p) return p;
+    const server = $('#f-server');
+    if (server && !server.value) return server;
+    return $('#login-btn');
+  }
+
   function move(dir) {
     const root = layer();
     const list = candidates(root);
@@ -165,13 +212,14 @@
     quick = e.repeat;
     const t = e.target;
     // while typing, Up/Down leave the box (and close the keyboard)
-    if (t && t.matches && t.matches(TEXT) && t.dataset.editing && (dir === 'up' || dir === 'down')) t.blur();
+    let from = null;
+    if (t && t.matches && t.matches(TEXT) && t.dataset.editing && (dir === 'up' || dir === 'down')) { from = t; t.blur(); }
     // inside the full-screen player only the control buttons use this (the player handles its own keys)
     if (typeof player !== 'undefined' && player.mode === 'full' && (t === player.root || !player.root.contains(t))) return;
-    if (t && t.matches && t.matches('input[type="text"], input[type="password"], input:not([type]), textarea') && (dir === 'left' || dir === 'right')) return;
+    if (t && t.matches && t.matches(TEXT) && t.dataset.editing && (dir === 'left' || dir === 'right')) return;
     if (t && t.matches && t.matches('select') && (dir === 'up' || dir === 'down')) return;
-    const ae = document.activeElement;
-    if (ae && ae !== document.body && ae.matches && liveKey(dir, ae, page)) { e.preventDefault(); e.stopPropagation(); return; }
+    const ae = from || document.activeElement;
+    if (ae && ae !== document.body && ae.matches && (liveKey(dir, ae, page) || loginKey(dir, ae))) { e.preventDefault(); e.stopPropagation(); return; }
     if (move(dir)) e.preventDefault();
   }, true);
 

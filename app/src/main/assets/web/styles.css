@@ -818,3 +818,49 @@ body.modal-open #content { overflow: hidden; }
 .tv .li-text h2 { white-space: normal; overflow: visible; font-size: 24px; line-height: 1.2; }
 .tv .li-actions { flex: 1 1 100%; display: flex; gap: 12px; }
 .tv .li-actions .btn-primary { flex: 1; justify-content: center; height: 48px; font-size: 16px; }
+
+/* TV: sign-in page fits one TV screen, two columns, nothing overlaps */
+.tv #login .login-wrap { grid-template-columns: 1fr 440px; gap: 48px; max-width: none; min-height: 100vh; padding: 22px 56px 40px; align-items: center; }
+.tv #login .login-brand { text-align: left; }
+.tv #login .login-brand h1 { font-size: 46px; margin: 14px 0 8px; }
+.tv #login .login-brand p { display: block; font-size: 15px; margin: 0 0 16px; }
+.tv #login .login-features { display: grid; gap: 9px; }
+.tv #login .login-features li { font-size: 13.5px; }
+.tv #login .login-card { padding: 18px 24px; max-height: calc(100vh - 70px); overflow-y: auto; border-radius: 18px; }
+.tv #login .login-card h2 { font-size: 19px; margin: 0 0 12px; }
+.tv #login .field { gap: 5px; margin-bottom: 9px; }
+.tv #login .field input { height: 40px; }
+.tv #login .check { margin: 2px 0 12px; padding: 6px 8px; border-radius: 9px; width: fit-content; }
+.tv #login .check:focus { outline: 3px solid var(--accent-light) !important; outline-offset: 2px; background: rgba(var(--accent-rgb), .15); }
+.tv #login .btn-block { height: 46px; }
+.tv #login .login-hint { display: none; }
+.tv #login .profile-list { max-height: 150px; }
+.tv #login .login-credit { bottom: 12px; }
+.tv #login .pw-toggle:focus { outline: 3px solid var(--accent-light) !important; outline-offset: 0; }
+
+/* TV: smooth, polished sign-in page */
+@keyframes tvRise { from { opacity: 0; transform: translateY(26px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes tvFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tvGlow { 0%, 100% { opacity: .85; } 50% { opacity: 1; } }
+.tv .screen.active { animation: tvFade .45s ease both; }
+.tv #login.active .login-brand { animation: tvRise .7s cubic-bezier(.2, .8, .2, 1) .05s both; }
+.tv #login.active .login-card { animation: tvRise .7s cubic-bezier(.2, .8, .2, 1) .18s both; }
+.tv #login.active .login-features li { animation: tvRise .55s cubic-bezier(.2, .8, .2, 1) both; }
+.tv #login.active .login-features li:nth-child(1) { animation-delay: .30s; }
+.tv #login.active .login-features li:nth-child(2) { animation-delay: .38s; }
+.tv #login.active .login-features li:nth-child(3) { animation-delay: .46s; }
+.tv #login.active .login-features li:nth-child(4) { animation-delay: .54s; }
+.tv #login .login-glow { animation: tvGlow 6s ease-in-out infinite; }
+.tv #login .login-card { background: linear-gradient(160deg, rgba(28, 26, 42, .94), rgba(14, 14, 22, .94)); border: 1px solid rgba(var(--accent-rgb), .28); box-shadow: 0 30px 80px -30px #000, 0 0 0 1px rgba(255, 255, 255, .03) inset, 0 0 60px -20px rgba(var(--accent-rgb), .35); }
+.tv #login .field > span { transition: color .25s ease; }
+.tv #login .field:focus-within > span { color: var(--accent-light); }
+.tv #login .field input { transition: border-color .25s ease, box-shadow .25s ease, background-color .25s ease, transform .25s ease; }
+.tv #login .field input:focus { outline: none !important; border-color: var(--accent-light); background: rgba(var(--accent-rgb), .10); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .45), 0 10px 26px -12px rgba(var(--accent-rgb), .8); transform: translateY(-1px); }
+.tv #login .field input:not([readonly]):focus { background: rgba(var(--accent-rgb), .18); box-shadow: 0 0 0 3px var(--accent-light), 0 10px 26px -12px rgba(var(--accent-rgb), .9); }
+.tv #login .btn-block { transition: transform .25s ease, box-shadow .25s ease, filter .25s ease; }
+.tv #login .btn-block:focus { outline: none !important; transform: scale(1.03); box-shadow: 0 0 0 3px var(--accent-light), 0 14px 34px -10px rgba(var(--accent-rgb), .9); filter: brightness(1.08); }
+.tv #login .check { transition: background-color .25s ease, outline-color .25s ease; }
+.tv #login .check:focus { outline: none !important; background: rgba(var(--accent-rgb), .18); box-shadow: 0 0 0 2px var(--accent-light); }
+.tv #login .profile-card { transition: transform .25s ease, background-color .25s ease, border-color .25s ease; }
+.tv #login .profile-card:focus { outline: none !important; transform: scale(1.02); }
+.tv #login .login-wrap { padding-bottom: 22px; }
