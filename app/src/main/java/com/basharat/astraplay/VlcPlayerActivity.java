@@ -65,7 +65,8 @@ public class VlcPlayerActivity extends Activity {
     private TextView titleView, subView, timeView, loadText;
     private ProgressBar spinner;
     private SeekBar seek;
-    private Button playBtn, nextBtn, prevBtn;
+    private Button playBtn, nextBtn, prevBtn, audioBtn, subsBtn, aspectBtn;
+    private String aspectNow = "contain";
     private boolean controlsShown = true;
 
     private final Runnable hideControls = () -> showControls(false);
@@ -128,7 +129,9 @@ public class VlcPlayerActivity extends Activity {
 
         buildUi();
         mp.attachViews(videoLayout, null, true, false);
-        applyAspect(payload.optString("aspect", "contain"));
+        aspectNow = payload.optString("aspect", "contain");
+        applyAspect(aspectNow);
+        aspectBtn.setText("contain".equals(aspectNow) ? "▢  Fit" : "cover".equals(aspectNow) ? "▣  Zoom" : "⬚  Stretch");
         mp.setEventListener(this::onVlcEvent);
         play(index, items.optJSONObject(index).optLong("start", 0));
         handler.postDelayed(tick, 500);
@@ -277,13 +280,20 @@ public class VlcPlayerActivity extends Activity {
             names[i] = tracks[i].id == -1 ? "Off" : tracks[i].name;
             if (tracks[i].id == current) sel = i;
         }
-        new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
-                .setTitle(audio ? "Audio" : "Subtitles")
+        handler.removeCallbacks(hideControls); // the controls must not vanish while the menu is open
+        final Button from = audio ? audioBtn : subsBtn;
+        AlertDialog dlg = new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle(audio ? "Audio language" : "Subtitles")
                 .setSingleChoiceItems(names, sel, (d, which) -> {
                     if (audio) mp.setAudioTrack(tracks[which].id); else mp.setSpuTrack(tracks[which].id);
+                    Toast.makeText(this, (audio ? "Audio: " : "Subtitles: ") + names[which], Toast.LENGTH_SHORT).show();
                     d.dismiss();
                 })
-                .show();
+                .setNegativeButton("Close", null)
+                .create();
+        dlg.setOnDismissListener(d -> { immersive(); if (controlsShown) { from.requestFocus(); scheduleHide(); } });
+        dlg.show();
+        if (dlg.getListView() != null && sel >= 0) { dlg.getListView().setSelection(sel); dlg.getListView().requestFocus(); }
     }
 
     /* ---------------- UI ---------------- */
@@ -296,9 +306,23 @@ public class VlcPlayerActivity extends Activity {
         b.setTextColor(Color.WHITE);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         b.setAllCaps(false);
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x33FFFFFF, 0x33FFFFFF});
-        bg.setCornerRadius(dp(22));
+        // TV remote: the button the cursor is on turns bright purple with a white frame and grows a little
+        GradientDrawable normal = new GradientDrawable();
+        normal.setColor(0x33FFFFFF);
+        normal.setCornerRadius(dp(22));
+        GradientDrawable focused = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFF8B5CF6, 0xFF6D8BF5});
+        focused.setCornerRadius(dp(22));
+        focused.setStroke(dp(2), Color.WHITE);
+        GradientDrawable pressed = new GradientDrawable();
+        pressed.setColor(0xFF7C3AED);
+        pressed.setCornerRadius(dp(22));
+        android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        bg.addState(new int[]{android.R.attr.state_focused}, focused);
+        bg.addState(new int[]{}, normal);
         b.setBackground(bg);
+        b.setStateListAnimator(null);
+        b.setOnFocusChangeListener((v, has) -> v.animate().scaleX(has ? 1.1f : 1f).scaleY(has ? 1.1f : 1f).setDuration(140).start());
         b.setPadding(dp(14), 0, dp(14), 0);
         b.setMinWidth(dp(48));
         b.setMinimumWidth(dp(48));
@@ -361,6 +385,11 @@ public class VlcPlayerActivity extends Activity {
         seekRow.setGravity(Gravity.CENTER_VERTICAL);
         seek = new SeekBar(this);
         seek.setFocusable(true);
+        seek.setOnFocusChangeListener((v, has) -> {
+            seek.setThumbTintList(android.content.res.ColorStateList.valueOf(has ? 0xFFA78BFA : Color.WHITE));
+            seek.setProgressTintList(android.content.res.ColorStateList.valueOf(has ? 0xFFA78BFA : 0xFF8B5CF6));
+            v.animate().scaleY(has ? 1.5f : 1f).setDuration(140).start();
+        });
         timeView = new TextView(this);
         timeView.setTextColor(Color.WHITE);
         timeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -381,29 +410,41 @@ public class VlcPlayerActivity extends Activity {
         Button back10 = btn("⟲ 10");
         playBtn = btn("❚❚");
         Button fwd10 = btn("10 ⟳");
-        Button audioBtn = btn("Audio");
-        Button subsBtn = btn("Subtitles");
+        audioBtn = btn("♪  Audio");
+        subsBtn = btn("CC  Subtitles");
+        aspectBtn = btn("▢  Fit");
         nextBtn = btn(live ? "Next ch ▼" : "Next ⏭");
         prevBtn = btn("▲ Prev ch");
-        prevBtn.setOnClickListener(v -> zap(-1));
+        prevBtn.setOnClickListener(v -> {
+            if (live) { zap(-1); return; }
+            if (index > 0) { urlIndex = 0; play(index - 1, 0); }
+        });
         back10.setOnClickListener(v -> { seekTo(lastPos - 10000); scheduleHide(); });
         fwd10.setOnClickListener(v -> { seekTo(lastPos + 10000); scheduleHide(); });
         playBtn.setOnClickListener(v -> { togglePlay(); scheduleHide(); });
         audioBtn.setOnClickListener(v -> chooseTrack(true));
         subsBtn.setOnClickListener(v -> chooseTrack(false));
+        aspectBtn.setOnClickListener(v -> {
+            aspectNow = "contain".equals(aspectNow) ? "cover" : "cover".equals(aspectNow) ? "fill" : "contain";
+            applyAspect(aspectNow);
+            aspectBtn.setText("contain".equals(aspectNow) ? "▢  Fit" : "cover".equals(aspectNow) ? "▣  Zoom" : "⬚  Stretch");
+            scheduleHide();
+        });
         nextBtn.setOnClickListener(v -> {
             if (live) { zap(1); return; }
             try { finished.put(new JSONObject().put("i", index).put("dur", lastDur)); } catch (Exception ignored) { }
             urlIndex = 0;
             play(index + 1, 0);
         });
-        for (Button b : new Button[]{prevBtn, back10, playBtn, fwd10, audioBtn, subsBtn, nextBtn}) {
+        if (!live) prevBtn.setText("⏮ Previous");
+        for (Button b : new Button[]{prevBtn, back10, playBtn, fwd10, audioBtn, subsBtn, aspectBtn, nextBtn}) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
             lp.setMargins(dp(5), 0, dp(5), 0);
             row.addView(b, lp);
         }
         bottom.addView(seekRow);
         bottom.addView(row);
+        if (!live && items.length() < 2) { prevBtn.setVisibility(View.GONE); nextBtn.setVisibility(View.GONE); }
         if (live) { // no seek bar or jump buttons for live channels
             seekRow.setVisibility(View.GONE);
             back10.setVisibility(View.GONE);

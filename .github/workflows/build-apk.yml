@@ -41,7 +41,7 @@ jobs:
       - name: Name APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/Astra-Play-TV-1.4.4.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/Astra-Play-TV-1.4.5.apk"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -57,5 +57,5 @@ jobs:
           target_commitish: tv
           files: dist/*.apk
           body: |
-            Astra-Play-TV-1.4.4.apk for Android TV boxes (Xiaomi Mi TV Box S Gen 3), Google TV and Fire TV.
+            Astra-Play-TV-1.4.5.apk for Android TV boxes (Xiaomi Mi TV Box S Gen 3), Google TV and Fire TV.
             Developed by Basharat Ahmad Hassan.
